@@ -1,0 +1,3450 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SERVIN – Visor de Facturas y Proyectos</title>
+
+    <!-- PWA: manifest, tema e iconos -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#15603F">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="SERVIN">
+    <link rel="icon" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js">
+    </script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js">
+    </script>
+    <!-- pdf.js: lectura de facturas PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Tesseract.js: OCR de facturas en foto / escaneadas -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+    </script>
+    <!-- Firebase (base de datos compartida en la nube) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+            background: #f2f7f4;
+            color: #1a202c;
+            font-size: 13px;
+            padding: 16px;
+        }
+        .dashboard-container {
+            max-width: 1440px;
+            margin: 0 auto;
+        }
+
+        /* HEADER */
+        header {
+            background: linear-gradient(135deg, #15603F 0%, #2E8B5F 100%);
+            color: #fff;
+            padding: 16px 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            border-radius: 16px 16px 0 0;
+            box-shadow: 0 4px 12px rgba(21, 96, 63, 0.3);
+        }
+        header h1 {
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        header span {
+            font-size: 12px;
+            opacity: 0.85;
+            font-weight: 300;
+        }
+        .header-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 8px 18px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-blue {
+            background: #15603F;
+            color: #fff;
+        }
+        .btn-blue:hover {
+            background: #114C31;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(21, 96, 63, 0.3);
+        }
+        .btn-green {
+            background: #276749;
+            color: #fff;
+        }
+        .btn-green:hover {
+            background: #1d5036;
+            transform: translateY(-1px);
+        }
+        .btn-orange {
+            background: #c05621;
+            color: #fff;
+        }
+        .btn-orange:hover {
+            background: #9c4318;
+            transform: translateY(-1px);
+        }
+        .btn-purple {
+            background: #6b21a8;
+            color: #fff;
+        }
+        .btn-purple:hover {
+            background: #581c8a;
+            transform: translateY(-1px);
+        }
+        .btn-teal {
+            background: #0d9488;
+            color: #fff;
+        }
+        .btn-teal:hover {
+            background: #0b7a70;
+            transform: translateY(-1px);
+        }
+        .btn-teal:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .btn-gray {
+            background: #e2e8f0;
+            color: #2d3748;
+        }
+        .btn-gray:hover {
+            background: #cbd5e0;
+            transform: translateY(-1px);
+        }
+        .btn-danger {
+            background: #e53e3e;
+            color: #fff;
+        }
+        .btn-danger:hover {
+            background: #c53030;
+        }
+        .file-label {
+            display: inline-block;
+            padding: 8px 18px;
+            background: #e2e8f0;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            color: #2d3748;
+            transition: 0.2s;
+        }
+        .file-label:hover {
+            background: #cbd5e0;
+            transform: translateY(-1px);
+        }
+        input[type="file"] {
+            display: none;
+        }
+
+        /* TABS */
+        .tabs {
+            display: flex;
+            gap: 4px;
+            padding: 12px 24px 0;
+            background: #fff;
+            border-bottom: 2px solid #15603F;
+            flex-wrap: wrap;
+        }
+        .tab {
+            padding: 10px 22px;
+            border-radius: 10px 10px 0 0;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 13px;
+            background: #edf2f7;
+            color: #4a5568;
+            border: 1px solid #cbd5e0;
+            border-bottom: none;
+            transition: 0.2s;
+        }
+        .tab.active {
+            background: #15603F;
+            color: #fff;
+            border-color: #15603F;
+            box-shadow: 0 -2px 8px rgba(21, 96, 63, 0.2);
+        }
+        .tab:hover:not(.active) {
+            background: #e2e8f0;
+        }
+
+        /* KPI CARDS */
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 16px;
+            padding: 20px 24px;
+            background: #fff;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .card {
+            background: #f7fafc;
+            border-radius: 12px;
+            padding: 16px 18px;
+            border-left: 5px solid #15603F;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+            transition: 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+        .card.green {
+            border-left-color: #276749;
+        }
+        .card.orange {
+            border-left-color: #c05621;
+        }
+        .card.purple {
+            border-left-color: #8b5cf6;
+        }
+        .card-val {
+            font-size: 24px;
+            font-weight: 800;
+            color: #15603F;
+            margin-bottom: 2px;
+        }
+        .card.green .card-val {
+            color: #276749;
+        }
+        .card.orange .card-val {
+            color: #c05621;
+        }
+        .card.purple .card-val {
+            color: #8b5cf6;
+        }
+        .card-lbl {
+            font-size: 11px;
+            color: #718096;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* BUDGET ROW */
+        .budget-row {
+            background: #fff;
+            padding: 14px 24px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            flex-wrap: wrap;
+        }
+        .budget-row label {
+            font-weight: 600;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .budget-row input {
+            padding: 6px 14px;
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            font-weight: 600;
+            width: 120px;
+            transition: 0.2s;
+        }
+        .budget-row input:focus {
+            border-color: #15603F;
+            outline: none;
+        }
+        .resumen-general {
+            margin: 0 24px 16px;
+            padding: 20px 24px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #15603F 0%, #0F4A30 100%);
+            color: #fff;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 24px;
+            box-shadow: 0 4px 14px rgba(21, 96, 63,0.25);
+        }
+        .resumen-general .rg-titulo {
+            font-size: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            opacity: 0.85;
+            flex-basis: 100%;
+        }
+        .resumen-general .rg-item {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .resumen-general .rg-item .rg-val {
+            font-size: 22px;
+            font-weight: 800;
+        }
+        .resumen-general .rg-item .rg-lbl {
+            font-size: 11px;
+            opacity: 0.8;
+        }
+        .resumen-general .rg-separador {
+            font-size: 22px;
+            font-weight: 300;
+            opacity: 0.5;
+        }
+        .resumen-general .rg-semaforo {
+            margin-left: auto;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: 700;
+            font-size: 13px;
+        }
+        .resumen-general .rg-semaforo.verde { background: #276749; }
+        .resumen-general .rg-semaforo.amarillo { background: #b7791f; }
+        .resumen-general .rg-semaforo.rojo { background: #c53030; }
+        .resumen-general .rg-barra-bg {
+            flex-basis: 100%;
+            height: 10px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .resumen-general .rg-barra-fill {
+            height: 100%;
+            border-radius: 10px;
+            transition: width 0.6s ease;
+        }
+        .semaphore {
+            font-weight: 700;
+            padding: 6px 20px;
+            border-radius: 40px;
+            background: #edf2f7;
+            font-size: 13px;
+        }
+        .semaphore.green {
+            background: #c6f6d5;
+            color: #276749;
+        }
+        .semaphore.yellow {
+            background: #fefcbf;
+            color: #975a16;
+        }
+        .semaphore.red {
+            background: #fed7d7;
+            color: #9b2c2c;
+        }
+
+        /* FILTERS */
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 12px 24px;
+            background: #fff;
+            border-bottom: 1px solid #e2e8f0;
+            align-items: center;
+        }
+        .filters input,
+        .filters select {
+            padding: 7px 12px;
+            border: 1px solid #cbd5e0;
+            border-radius: 8px;
+            font-size: 12px;
+            min-width: 140px;
+            background: white;
+            transition: 0.2s;
+        }
+        .filters input:focus,
+        .filters select:focus {
+            border-color: #15603F;
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(21, 96, 63, 0.1);
+        }
+
+        /* TAB CONTENT */
+        .tab-content {
+            display: none;
+            background: #fff;
+            border-radius: 0 0 16px 16px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+            margin-bottom: 20px;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        /* CHARTS */
+        .charts-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.2fr;
+            gap: 20px;
+            padding: 20px 24px;
+            background: #f5faf6;
+        }
+        .chart-box {
+            background: #fff;
+            padding: 14px 12px 8px 12px;
+            border-radius: 14px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+            height: 250px;
+            position: relative;
+        }
+        .chart-box h4 {
+            font-size: 14px;
+            font-weight: 600;
+            color: #2d3748;
+            text-align: center;
+            margin-bottom: 6px;
+        }
+        .chart-box canvas {
+            max-height: 200px;
+            max-width: 100%;
+        }
+        @media (max-width: 900px) {
+            .charts-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+        @media (max-width: 600px) {
+            .charts-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* TABLES */
+        .table-wrapper {
+            background: #fff;
+            padding: 0 0 10px 0;
+            overflow-x: auto;
+        }
+        .table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 24px;
+            border-bottom: 1px solid #edf2f7;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .table-header h3 {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0E3A26;
+        }
+        .recalc-btn {
+            background: #00a9b4;
+            color: white;
+            border: none;
+            padding: 7px 22px;
+            border-radius: 40px;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .recalc-btn:hover {
+            background: #00838f;
+            transform: scale(1.02);
+            box-shadow: 0 4px 8px rgba(0, 169, 180, 0.3);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        th {
+            background: #15603F;
+            color: #fff;
+            padding: 10px 12px;
+            text-align: left;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+        }
+        td {
+            padding: 8px 12px;
+            border-bottom: 1px solid #edf2f7;
+            vertical-align: middle;
+        }
+        tr:hover td {
+            background: #f7fafc;
+        }
+        td[contenteditable="true"] {
+            background: #fffbeb;
+            transition: 0.2s;
+            cursor: text;
+            border-radius: 4px;
+        }
+        td[contenteditable="true"]:focus {
+            background: #fef9e7;
+            outline: 2px solid #f6ad55;
+        }
+        td select {
+            width: 100%;
+            padding: 4px 6px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            font-size: 11px;
+            background: white;
+            cursor: pointer;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 12px;
+            border-radius: 40px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+        .badge-M {
+            background: #cfe9db;
+            color: #15603F;
+        }
+        .badge-H {
+            background: #D5F5E3;
+            color: #276749;
+        }
+        .badge-proy {
+            background: #e9d5ff;
+            color: #6b21a8;
+        }
+        .money {
+            text-align: right;
+            font-family: 'Courier New', monospace;
+            white-space: nowrap;
+        }
+        .tfoot-row td {
+            background: #f7fafc;
+            font-weight: 700;
+            border-top: 2px solid #15603F;
+        }
+        #tableWrap,
+        #tableWrapFac,
+        #proyectoWrap {
+            max-height: 65vh;
+            overflow: auto;
+        }
+
+        .pager {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 24px;
+            background: #fff;
+            border-top: 1px solid #edf2f7;
+            font-size: 12px;
+            flex-wrap: wrap;
+        }
+        .pager button {
+            padding: 5px 12px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            cursor: pointer;
+            background: #fff;
+            transition: 0.15s;
+        }
+        .pager button:hover:not(:disabled) {
+            background: #edf2f7;
+        }
+        .pager button:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+        .pager select {
+            padding: 4px 10px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            font-size: 12px;
+        }
+
+        #statusBar {
+            padding: 8px 24px;
+            font-size: 12px;
+            color: #718096;
+            background: #f7fafc;
+            border-bottom: 1px solid #edf2f7;
+        }
+
+        /* PROYECTOS: filas clickeables */
+        .clickable-row {
+            cursor: pointer;
+            transition: 0.15s;
+        }
+        .clickable-row:hover td {
+            background: #eafaf1;
+        }
+        .clickable-row .project-name {
+            font-weight: 700;
+            color: #15603F;
+            text-decoration: underline dotted;
+        }
+        .clickable-row .project-name:hover {
+            color: #2E8B5F;
+        }
+
+        /* MODALES (solo proyectos y recurrentes) */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            animation: fadeIn 0.25s ease;
+        }
+        .modal-overlay.active {
+            display: flex;
+        }
+        .modal-box {
+            background: #fff;
+            border-radius: 20px;
+            max-width: 95%;
+            width: 1100px;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            animation: slideUp 0.3s ease;
+        }
+        .modal-header {
+            padding: 18px 24px;
+            background: #15603F;
+            color: #fff;
+            border-radius: 20px 20px 0 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .modal-header h2 {
+            font-size: 20px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .modal-header .close-btn {
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: #fff;
+            font-size: 24px;
+            cursor: pointer;
+            border-radius: 40px;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: 0.2s;
+        }
+        .modal-header .close-btn:hover {
+            background: rgba(255, 255, 255, 0.35);
+            transform: rotate(90deg);
+        }
+        .modal-body {
+            padding: 16px 24px 24px;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .modal-body .modal-search {
+            width: 100%;
+            padding: 10px 16px;
+            border: 2px solid #e2e8f0;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-bottom: 16px;
+            transition: 0.2s;
+        }
+        .modal-body .modal-search:focus {
+            border-color: #15603F;
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(21, 96, 63, 0.1);
+        }
+        .modal-body table {
+            font-size: 12px;
+        }
+        .modal-body table th {
+            background: #2d3748;
+        }
+        .modal-body .modal-total {
+            text-align: right;
+            font-weight: 700;
+            font-size: 16px;
+            padding: 12px 0 0;
+            border-top: 2px solid #e2e8f0;
+            margin-top: 12px;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
+        }
+        @keyframes slideUp {
+            from {
+                transform: translateY(30px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .footer-note {
+            text-align: right;
+            font-size: 11px;
+            color: #a0aec0;
+            margin-top: 12px;
+            border-top: 1px solid #edf2f7;
+            padding-top: 12px;
+        }
+
+        /* GALERÍA DE FOTOS */
+        .photo-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 16px;
+            padding: 16px 24px;
+        }
+        .photo-item {
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            background: #f7fafc;
+            aspect-ratio: 1 / 1;
+        }
+        .photo-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .photo-item .delete-photo {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            background: rgba(229, 62, 62, 0.85);
+            color: #fff;
+            border: none;
+            border-radius: 40px;
+            width: 28px;
+            height: 28px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .photo-item .delete-photo:hover {
+            background: #e53e3e;
+            transform: scale(1.1);
+        }
+        .photo-upload-area {
+            padding: 16px 24px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        /* SECCIONES DE FOTOS POR PROYECTO */
+        .proyecto-fotos {
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 16px;
+            margin-bottom: 16px;
+        }
+        .proyecto-fotos:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+        .proyecto-fotos h4 {
+            font-size: 16px;
+            font-weight: 700;
+            color: #15603F;
+            padding: 8px 24px 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .proyecto-fotos h4 .badge-fotos {
+            font-size: 12px;
+            background: #edf2f7;
+            padding: 2px 10px;
+            border-radius: 20px;
+            font-weight: 400;
+            color: #4a5568;
+        }
+
+        /* MANO DE OBRA */
+        .manoobra-form {
+            padding: 16px 24px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: flex-end;
+            background: #f7fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .manoobra-form .field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .manoobra-form label {
+            font-size: 11px;
+            font-weight: 600;
+            color: #4a5568;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        .manoobra-form input {
+            padding: 6px 10px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            font-size: 12px;
+            min-width: 120px;
+        }
+        .manoobra-form input:focus {
+            border-color: #15603F;
+            outline: none;
+        }
+        .manoobra-totales {
+            padding: 12px 24px;
+            background: #edf2f7;
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+            font-weight: 600;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .manoobra-totales span {
+            font-size: 14px;
+        }
+        .manoobra-totales .valor {
+            color: #15603F;
+        }
+
+        /* AVANCE PROYECTO */
+        .progress-bar-bg {
+            background: #edf2f7;
+            border-radius: 20px;
+            height: 8px;
+            width: 100%;
+            overflow: hidden;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            border-radius: 20px;
+            transition: width 0.6s ease;
+        }
+
+        /* DISTRIBUCIÓN DE MATERIALES */
+        .dist-item {
+            border-bottom: 1px solid #e2e8f0;
+            padding: 14px 24px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            align-items: flex-start;
+            background: #fff;
+        }
+        .dist-item:hover { background: #f9fbfd; }
+        .dist-info {
+            flex: 1 1 260px;
+            min-width: 220px;
+        }
+        .dist-info .dist-desc {
+            font-weight: 600;
+            color: #1a202c;
+            font-size: 13px;
+        }
+        .dist-info .dist-meta {
+            font-size: 11px;
+            color: #718096;
+            margin-top: 2px;
+        }
+        .dist-pend {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 20px;
+            display: inline-block;
+            margin-top: 6px;
+        }
+        .dist-pend.ok { background: #c6f6d5; color: #276749; }
+        .dist-pend.partial { background: #feebc8; color: #9c4318; }
+        .dist-pend.none { background: #e2e8f0; color: #4a5568; }
+        .dist-chips {
+            flex: 1 1 260px;
+            min-width: 220px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: flex-start;
+        }
+        .dist-chip {
+            background: #edf2f7;
+            border: 1px solid #cbd5e0;
+            border-radius: 20px;
+            padding: 4px 8px 4px 12px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #2d3748;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .dist-chip button {
+            border: none;
+            background: rgba(229, 62, 62, 0.15);
+            color: #e53e3e;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            font-size: 10px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .dist-form {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .dist-form select, .dist-form input {
+            padding: 6px 8px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            font-size: 11px;
+        }
+        .dist-form input[type="number"] { width: 80px; }
+        .dist-form button {
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: none;
+            background: #276749;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .dist-form button:hover { background: #1d5036; }
+        .dist-reset {
+            border: none;
+            background: none;
+            color: #a0aec0;
+            font-size: 11px;
+            cursor: pointer;
+            text-decoration: underline;
+        }
+        .dist-reset:hover { color: #e53e3e; }
+
+        @media (max-width: 700px) {
+            header {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+            }
+            .cards {
+                grid-template-columns: 1fr 1fr;
+            }
+            .modal-box {
+                max-width: 98%;
+                max-height: 95vh;
+            }
+            .manoobra-form {
+                flex-direction: column;
+                align-items: stretch;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+
+        <!-- HEADER -->
+        <header>
+            <div>
+                <h1>📊 Dashboard Gerencial</h1>
+                <span>SERVICIOS E INVERSIONES MAQUILISHUAT S.A. DE C.V. (SERVIN)</span>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-teal" id="btnActualizarNube" onclick="actualizarDesdeNube()">🔄 Actualizar</button>
+                <button class="btn btn-gray" onclick="loadBuiltin()">↺ Restaurar datos</button>
+                <label class="file-label" for="fileInput">📂 Integrar Excel / CSV / PDF / Foto</label>
+                <input type="file" id="fileInput" accept=".xlsx,.csv,.pdf,.png,.jpg,.jpeg,.webp,.bmp" multiple onchange="handleFileUpload(event)">
+                <button class="btn btn-green" onclick="exportExcel()">⬇ Exportar Excel</button>
+                <button class="btn btn-orange" onclick="printTable()">🖨 Imprimir</button>
+                <button class="btn btn-purple" onclick="openRecurrentesModal()">🔄 Compras Recurrentes</button>
+                <button class="btn btn-danger" onclick="openEliminarFacturaModal()">🗑 Eliminar Factura</button>
+                <button class="btn btn-blue" onclick="respaldarTodo()">💾 Respaldar Todo</button>
+                <label class="file-label" for="restoreInput">📥 Restaurar Respaldo</label>
+                <input type="file" id="restoreInput" accept=".json" onchange="restaurarDesdeRespaldo(event)">
+            </div>
+        </header>
+
+        <!-- TABS -->
+        <div class="tabs">
+            <div class="tab active" data-tab="todos" onclick="setTab('todos')">📋 Todos</div>
+            <div class="tab" data-tab="M" onclick="setTab('M')">🧱 Materiales</div>
+            <div class="tab" data-tab="H" onclick="setTab('H')">🔧 Herramientas</div>
+            <div class="tab" data-tab="FAC" onclick="setTab('FAC')">📄 Por Factura</div>
+            <div class="tab" data-tab="proyectos" onclick="setTab('proyectos')">🏢 Proyectos</div>
+            <div class="tab" data-tab="distribucion" onclick="setTab('distribucion')">📦 Inventario</div>
+            <div class="tab" data-tab="graficos" onclick="setTab('graficos')">📈 Gráficos</div>
+            <div class="tab" data-tab="avance" onclick="setTab('avance')">📊 Avance</div>
+            <div class="tab" data-tab="fotos" onclick="setTab('fotos')">📸 Fotos</div>
+            <div class="tab" data-tab="manoobra" onclick="setTab('manoobra')">👷 Mano de obra</div>
+        </div>
+
+        <!-- RESUMEN GENERAL: Facturas + Mano de Obra vs Presupuesto (siempre visible) -->
+        <div class="resumen-general" id="resumenGeneral"></div>
+
+        <!-- BOTÓN: mostrar / ocultar las tarjetas de resumen -->
+        <div style="background:#fff; padding:12px 24px 0; display:flex; justify-content:flex-end;">
+            <button class="btn btn-gray" id="toggleResumenBtn" onclick="toggleResumenCards()">🔼 Ocultar información</button>
+        </div>
+
+        <!-- KPI CARDS -->
+        <div class="cards" id="kpiCards"></div>
+
+        <!-- BUDGET ROW -->
+        <div class="budget-row" id="budgetRow">
+            <label>🎯 Presupuesto Asignado: <input type="number" id="budgetInput" value="35000" step="10" oninput="updateBudget(); renderAvance();"> $</label>
+            <div class="semaphore green" id="semaphore">🟢 DENTRO DEL PRESUPUESTO</div>
+            <span style="color:#4a5568; font-size:14px;">Ejecución: <strong id="execPct">0%</strong></span>
+            <span style="margin-left:auto; font-size:12px; color:#718096;">* Aplica al total filtrado</span>
+        </div>
+
+        <!-- FILTERS -->
+        <div class="filters">
+            <input type="text" id="srch" placeholder="🔍 Buscar descripción / código…" oninput="applyFilters()">
+            <select id="filtProv" onchange="applyFilters()"><option value="">Todos los proveedores</option></select>
+            <select id="filtFac" onchange="applyFilters()"><option value="">Todas las facturas</option></select>
+            <input type="date" id="filtFecIni" onchange="applyFilters()">
+            <span style="font-size:11px;color:#718096">hasta</span>
+            <input type="date" id="filtFecFin" onchange="applyFilters()">
+            <button class="btn btn-orange" onclick="clearFilters()">✕ Limpiar</button>
+        </div>
+
+        <div id="statusBar">Cargando datos…</div>
+
+        <!-- ===== TAB: TODOS / M / H ===== -->
+        <div id="tab-todos" class="tab-content active">
+            <div class="table-wrapper">
+                <div class="table-header">
+                    <h3>📋 Detalle de la compra <span style="font-weight:400; color:#718096; font-size:12px;">(Edita Cantidad, Precio o Proyecto y presiona "Recalcular")</span></h3>
+                    <button class="recalc-btn" onclick="recalcFromTable()">🔄 Recalcular</button>
+                </div>
+                <div id="tableWrap">
+                    <table>
+                        <thead id="thead"></thead>
+                        <tbody id="tbody"></tbody>
+                        <tfoot id="tfoot"></tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="pager">
+                <button onclick="goPage(-1)" id="btnPrev">◀</button>
+                <span id="pageInfo"></span>
+                <button onclick="goPage(1)" id="btnNext">▶</button>
+                <span style="margin-left:auto;color:#718096">Filas por página:</span>
+                <select onchange="pageSize=+this.value;curPage=1;renderCurrentTab()">
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="200" selected>200</option>
+                    <option value="500">500</option>
+                    <option value="99999">Todo</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- ===== TAB: POR FACTURA ===== -->
+        <div id="tab-FAC" class="tab-content">
+            <div class="table-wrapper">
+                <div class="table-header">
+                    <h3>📄 Resumen por Factura</h3>
+                </div>
+                <div id="tableWrapFac">
+                    <table>
+                        <thead id="theadFac"></thead>
+                        <tbody id="tbodyFac"></tbody>
+                        <tfoot id="tfootFac"></tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== TAB: PROYECTOS ===== -->
+        <div id="tab-proyectos" class="tab-content">
+            <div class="table-wrapper">
+                <div class="table-header">
+                    <h3>🏢 Distribución por Proyecto</h3>
+                    <span style="font-size:12px; color:#718096;">Haz clic en el nombre del proyecto para ver detalles</span>
+                </div>
+                <div id="proyectoWrap">
+                    <table>
+                        <thead>
+                            <tr><th>Proyecto</th><th># Ítems</th><th>Total Gravado</th><th>% del total</th></tr>
+                        </thead>
+                        <tbody id="tbodyProy"></tbody>
+                        <tfoot id="tfootProy"></tfoot>
+                    </table>
+                </div>
+                <div style="padding:16px 24px; background:#f7fafc; border-top:1px solid #e2e8f0;">
+                    <div style="max-width:400px; margin:0 auto;"><canvas id="proyChart" height="200"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== TAB: DISTRIBUCIÓN ===== -->
+        <div id="tab-distribucion" class="tab-content">
+            <div class="table-header">
+                <h3>📦 Inventario de Materiales por Proyecto</h3>
+                <span style="font-size:12px; color:#718096;">Asigna la cantidad requerida de cada material a un proyecto. Lo que no asignes queda como "Sin asignar" y se refleja en la pestaña Avance.</span>
+            </div>
+            <div style="padding:12px 24px; background:#f7fafc; border-bottom:1px solid #e2e8f0;">
+                <input type="text" id="distSearch" placeholder="🔍 Buscar material por descripción / código…" oninput="distSearch=this.value; renderDistribucion();" style="width:100%; max-width:420px; padding:8px 12px; border:1px solid #cbd5e0; border-radius:8px; font-size:12px;">
+            </div>
+            <div id="distribucionWrap"></div>
+        </div>
+
+        <!-- ===== TAB: GRÁFICOS ===== -->
+        <div id="tab-graficos" class="tab-content">
+            <div class="charts-grid">
+                <div class="chart-box"><h4>Distribución del Gasto</h4><canvas id="doughnutChart"></canvas></div>
+                <div class="chart-box"><h4>🏆 Top 5 Productos</h4><canvas id="barChart"></canvas></div>
+                <div class="chart-box"><h4>📈 Tendencia Mensual (Ene - Jun 2026)</h4><canvas id="lineChart"></canvas></div>
+            </div>
+            <div style="padding:10px 24px; background:#fff; border-top:1px solid #e2e8f0; font-size:12px; color:#718096;">
+                * Los gráficos se actualizan con los filtros aplicados.
+            </div>
+        </div>
+
+        <!-- ===== TAB: AVANCE PROYECTO ===== -->
+        <div id="tab-avance" class="tab-content">
+            <div class="cards" id="avanceCards">
+                <div class="card"><div class="card-val" id="avanceTotalPresupuesto">$35,000</div><div class="card-lbl">Presupuesto Total</div></div>
+                <div class="card green"><div class="card-val" id="avanceTotalGastado">$0.00</div><div class="card-lbl">Total Gastado</div></div>
+                <div class="card orange"><div class="card-val" id="avanceRestante">$35,000</div><div class="card-lbl">Restante</div></div>
+                <div class="card purple"><div class="card-val" id="avancePorcentaje">0%</div><div class="card-lbl">Avance General</div></div>
+            </div>
+            <div class="table-wrapper">
+                <div class="table-header"><h3>📊 Progreso por Proyecto</h3></div>
+                <table>
+                    <thead><tr><th>Proyecto</th><th>Gasto Total</th><th>% del Presupuesto</th><th>Barra de Progreso</th></tr></thead>
+                    <tbody id="avanceTbody"></tbody>
+                </table>
+            </div>
+            <div style="padding:20px 24px; max-width:500px; margin:0 auto;">
+                <canvas id="avanceChart" height="250"></canvas>
+            </div>
+        </div>
+
+        <!-- ===== TAB: FOTOS (agrupado por proyecto) ===== -->
+        <div id="tab-fotos" class="tab-content">
+            <div class="table-header">
+                <h3>📸 Galería de Fotos por Proyecto</h3>
+                <span style="font-size:12px; color:#718096;">Sube imágenes para documentar el avance de cada proyecto</span>
+            </div>
+            <div id="fotosPorProyecto"></div>
+        </div>
+
+        <!-- ===== TAB: MANO DE OBRA ===== -->
+        <div id="tab-manoobra" class="tab-content">
+            <div class="table-header">
+                <h3>👷 Mano de Obra – Registro Diario</h3>
+                <span style="font-size:12px; color:#718096;">Ingresa las jornadas de trabajo</span>
+            </div>
+            <div style="padding:10px 24px; background:#f7fafc; border-bottom:1px solid #e2e8f0; display:flex; align-items:center; gap:8px;">
+                <label style="font-size:12px; font-weight:600; color:#2d3748;">💲 Tarifa por hora por defecto ($):</label>
+                <input type="number" id="moTarifaDefault" step="0.5" min="0" style="width:90px; padding:6px 8px; border:1px solid #cbd5e0; border-radius:6px; font-size:12px;" onchange="guardarTarifaDefault()">
+                <span style="font-size:11px; color:#a0aec0;">Se usa para prellenar el campo "Costo por hora" al agregar una nueva jornada.</span>
+            </div>
+            <div class="manoobra-form">
+                <div class="field">
+                    <label>Fecha</label>
+                    <input type="date" id="moFecha" value="2026-07-02">
+                </div>
+                <div class="field">
+                    <label>Horas</label>
+                    <input type="number" id="moHoras" value="8" step="0.5" min="0">
+                </div>
+                <div class="field">
+                    <label>Costo por hora ($)</label>
+                    <input type="number" id="moCosto" value="15" step="0.5" min="0">
+                </div>
+                <div class="field">
+                    <label>Descripción</label>
+                    <input type="text" id="moDesc" placeholder="Ej. Instalación eléctrica" style="min-width:180px;">
+                </div>
+                <button class="btn btn-green" onclick="agregarManoObra()">➕ Agregar</button>
+            </div>
+            <div class="manoobra-totales">
+                <span>Total horas: <span class="valor" id="moTotalHoras">0</span></span>
+                <span>Costo total: $<span class="valor" id="moTotalCosto">0.00</span></span>
+                <span>Jornadas: <span class="valor" id="moTotalJornadas">0</span></span>
+            </div>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr><th>Fecha</th><th>Horas</th><th>Costo/h</th><th>Total</th><th>Descripción</th><th>Acción</th></tr>
+                    </thead>
+                    <tbody id="moTbody"></tbody>
+                    <tfoot id="moTfoot"></tfoot>
+                </table>
+            </div>
+        </div>
+
+        <div class="footer-note">Dashboard interactivo · Los datos se cargan localmente · Edita la tabla o sube un Excel para actualizar.</div>
+    </div>
+
+    <!-- ===== MODAL PROYECTO ===== -->
+    <div class="modal-overlay" id="modalProyecto">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h2 id="modalTitle">📁 Proyecto</h2>
+                <button class="close-btn" onclick="closeModal('modalProyecto')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="text" class="modal-search" id="modalSearch" placeholder="🔍 Buscar dentro de este proyecto…" oninput="renderModalTable()">
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr><th>Factura</th><th>Código</th><th>Descripción</th><th>Cant</th><th>Und</th><th>P. Unit</th><th>Gravado</th></tr>
+                        </thead>
+                        <tbody id="modalTbody"></tbody>
+                        <tfoot id="modalTfoot"></tfoot>
+                    </table>
+                </div>
+                <div class="modal-total" id="modalTotal">Total: $0.00</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL COMPRAS RECURRENTES ===== -->
+    <div class="modal-overlay" id="modalRecurrentes">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h2>🔄 Compras Recurrentes</h2>
+                <button class="close-btn" onclick="closeModal('modalRecurrentes')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="text" class="modal-search" id="modalRecurrentesSearch" placeholder="🔍 Buscar por descripción o código…" oninput="renderRecurrentesModal()">
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr><th>Descripción</th><th>Código(s)</th><th>Veces Comprado</th><th>Proveedores</th><th>Facturas</th><th>Cant. Total</th><th>P. Unit Prom</th><th>Total Gasto</th></tr>
+                        </thead>
+                        <tbody id="recurrentesTbody"></tbody>
+                        <tfoot id="recurrentesTfoot"></tfoot>
+                    </table>
+                </div>
+                <div class="modal-total" id="recurrentesTotal">Total gastado en compras recurrentes: $0.00</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Eliminar Factura -->
+    <div class="modal-overlay" id="modalEliminarFactura">
+        <div class="modal-box" style="width:560px;">
+            <div class="modal-header" style="background:#c53030;">
+                <h2>🗑 Eliminar Factura</h2>
+                <button class="close-btn" onclick="closeModal('modalEliminarFactura')">✕</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size:13px; color:#4a5568; margin-bottom:14px;">
+                    Selecciona la factura que deseas eliminar. Se borrarán <b>todos los registros</b> de esa
+                    factura de forma permanente, y el cambio se aplica para todos los usuarios.
+                </p>
+                <label style="font-size:11px; font-weight:600; color:#4a5568; text-transform:uppercase; letter-spacing:0.3px;">Factura</label>
+                <select id="selEliminarFactura" style="width:100%; padding:10px 12px; border:2px solid #e2e8f0; border-radius:10px; font-size:13px; margin:6px 0 18px;"></select>
+                <div style="display:flex; gap:10px; justify-content:flex-end;">
+                    <button class="btn btn-gray" onclick="closeModal('modalEliminarFactura')">Cancelar</button>
+                    <button class="btn btn-danger" onclick="eliminarFacturaSeleccionada()">🗑 Eliminar factura</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Revisar factura escaneada (OCR) -->
+    <div class="modal-overlay" id="modalOCR">
+        <div class="modal-box" style="width:1000px;">
+            <div class="modal-header" style="background:#0d9488;">
+                <h2>📸 Revisar factura escaneada</h2>
+                <button class="close-btn" onclick="cerrarOCR()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div style="background:#fffbeb; border:1px solid #f6ad55; border-radius:10px; padding:10px 14px; font-size:12px; color:#9c4318; margin-bottom:14px;">
+                    ⚠️ El lector de fotos (OCR) puede equivocarse, sobre todo en los <b>números</b>. Revisa y corrige cada dato antes de agregarlo. <span id="ocrArchivoNombre" style="color:#718096;"></span>
+                </div>
+                <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+                    <div style="flex:1 1 200px;"><label style="font-size:11px;font-weight:600;color:#4a5568;">PROVEEDOR</label>
+                        <input type="text" id="ocrProveedor" style="width:100%;padding:8px 10px;border:1px solid #cbd5e0;border-radius:8px;font-size:13px;"></div>
+                    <div style="flex:1 1 140px;"><label style="font-size:11px;font-weight:600;color:#4a5568;">N° FACTURA</label>
+                        <input type="text" id="ocrFactura" style="width:100%;padding:8px 10px;border:1px solid #cbd5e0;border-radius:8px;font-size:13px;"></div>
+                    <div style="flex:1 1 120px;"><label style="font-size:11px;font-weight:600;color:#4a5568;">FECHA</label>
+                        <input type="text" id="ocrFecha" placeholder="dd/mm/aaaa" style="width:100%;padding:8px 10px;border:1px solid #cbd5e0;border-radius:8px;font-size:13px;"></div>
+                </div>
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px;">
+                    <table style="font-size:12px;">
+                        <thead>
+                            <tr>
+                                <th style="background:#2d3748;">Cant.</th><th style="background:#2d3748;">Código</th>
+                                <th style="background:#2d3748;">Descripción</th><th style="background:#2d3748;">P. Unit</th>
+                                <th style="background:#2d3748;">Gravado</th><th style="background:#2d3748;">Tipo</th><th style="background:#2d3748;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="ocrTbody"></tbody>
+                    </table>
+                </div>
+                <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <button class="btn btn-gray" onclick="ocrAgregarFila()">➕ Agregar fila</button>
+                    <button class="btn btn-gray" onclick="document.getElementById('ocrRawWrap').style.display = document.getElementById('ocrRawWrap').style.display==='none'?'block':'none';">📄 Ver texto leído</button>
+                    <span id="ocrTotalGravado" style="margin-left:auto; font-weight:700; color:#0d9488;"></span>
+                </div>
+                <div id="ocrRawWrap" style="display:none; margin-top:10px;">
+                    <textarea id="ocrRawText" readonly style="width:100%; height:120px; font-family:monospace; font-size:11px; border:1px solid #cbd5e0; border-radius:8px; padding:8px; background:#f7fafc;"></textarea>
+                </div>
+                <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+                    <button class="btn btn-gray" onclick="cerrarOCR()">Cancelar</button>
+                    <button class="btn btn-green" onclick="ocrAgregarAlDashboard()">✓ Agregar al dashboard</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // ⚙️ CONTRASEÑA PARA ELIMINAR FACTURAS
+        // Cambia el texto entre comillas por la contraseña que quieras.
+        // (Sirve para evitar borrados accidentales de otros usuarios.)
+        // ============================================================
+        const PASSWORD_ELIMINAR = 'SERVIN2026';
+
+        // ============================================================
+        // 1. DATA & STATE
+        // ============================================================
+        let allData = [];
+        let filtered = [];
+        let curTab = 'todos';
+        let pageSize = 200,
+            curPage = 1;
+        let charts = { doughnut: null, bar: null, line: null, proy: null, avance: null };
+        let budget = 35000; // Presupuesto por defecto
+        // (El almacenamiento local por navegador fue reemplazado por Firestore;
+        // ver sección "0. FIREBASE / NUBE" más arriba)
+        // Bodega 1 hasta Bodega 40. "Sin asignar" es el cajón general: lo que no se
+        // asigne a una bodega específica queda aquí (no borrar, el sistema lo usa por defecto).
+        const PROYECTOS = [...Array.from({ length: 40 }, (_, i) => `Bodega ${i + 1}`), 'Sin asignar'];
+        // Proyectos "reales" a los que se les puede asignar material (excluye el cajón general "Sin asignar")
+        const PROYECTOS_ASIGNABLES = PROYECTOS.filter(p => p !== 'Sin asignar');
+        let distribucion = {}; // { [materialId]: [{ proyecto, cantidad }, ...] }
+        let distSearch = '';
+        let moEditId = null; // id del registro de mano de obra que se está editando (o null)
+
+        // ============================================================
+        // 0. FIREBASE / NUBE (base de datos compartida entre usuarios)
+        // ============================================================
+        // Con esto, la información (facturas, distribución, mano de obra, fotos)
+        // ya no se guarda solo en el navegador de cada quien: se guarda en una
+        // base de datos central, así que cualquier persona que abra la app ve
+        // lo mismo, sin tener que mandarse archivos de respaldo.
+        const firebaseConfig = {
+            apiKey: "AIzaSyA6ecEYpvGfeJy1mE10Nk55lJQJISYpof8",
+            authDomain: "dashboard-servin.firebaseapp.com",
+            projectId: "dashboard-servin",
+            storageBucket: "dashboard-servin.firebasestorage.app",
+            messagingSenderId: "148086988277",
+            appId: "1:148086988277:web:69a3d1bc59f27d23e154bc"
+        };
+
+        let db = null;
+        let manoObraCache = [];
+        let fotosCache = [];
+        let tarifaHoraDefaultCache = 15;
+
+        // "Espejos" de lo último que se sincronizó con la nube, para saber qué
+        // agregar/quitar la próxima vez sin tener que reescribir todo cada vez.
+        let facturasSyncCache = [];
+        let distribucionSyncCache = {};
+        let manoObraSyncCache = [];
+
+        async function initFirebase() {
+            try {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.firestore();
+                // Permite que la app siga funcionando sin internet: guarda en caché
+                // local y sincroniza solo cuando vuelve la conexión.
+                db.enablePersistence({ synchronizeTabs: true }).catch(err => {
+                    console.log('Persistencia offline no disponible en este navegador:', err.code);
+                });
+                // Inicia sesión anónima automáticamente (sin pedirle nada al usuario).
+                // Esto es lo que permite que las reglas de seguridad exijan estar
+                // "autenticado" en vez de dejar la base de datos totalmente abierta.
+                await firebase.auth().signInAnonymously();
+            } catch (err) {
+                console.error('No se pudo iniciar Firebase:', err);
+                db = null;
+            }
+        }
+
+        const facturasColRef = () => db.collection('servin_facturas');
+        const distribucionColRef = () => db.collection('servin_distribucion');
+        const manoObraColRef = () => db.collection('servin_manoObra');
+        const configDocRef = () => db.collection('servin_configuracion').doc('general');
+        const fotosColRef = () => db.collection('servin_fotos');
+
+        // --- Carga inicial: cada colección se trae por separado ---
+        async function cargarFacturasNube() {
+            if (!db) return [];
+            try {
+                const snap = await facturasColRef().get();
+                return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            } catch (err) {
+                console.error('Error cargando facturas de la nube:', err);
+                return [];
+            }
+        }
+
+        async function cargarDistribucionNube() {
+            if (!db) return {};
+            try {
+                const snap = await distribucionColRef().get();
+                const result = {};
+                snap.docs.forEach(d => { result[d.id] = d.data().asignaciones || []; });
+                return result;
+            } catch (err) {
+                console.error('Error cargando distribución de la nube:', err);
+                return {};
+            }
+        }
+
+        async function cargarManoObraNube() {
+            if (!db) return [];
+            try {
+                const snap = await manoObraColRef().get();
+                return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            } catch (err) {
+                console.error('Error cargando mano de obra de la nube:', err);
+                return [];
+            }
+        }
+
+        async function cargarConfigNube() {
+            if (!db) return null;
+            try {
+                const snap = await configDocRef().get();
+                return snap.exists ? snap.data() : null;
+            } catch (err) {
+                console.error('Error cargando configuración de la nube:', err);
+                return null;
+            }
+        }
+
+        async function cargarFotosNube() {
+            if (!db) return [];
+            try {
+                const snap = await fotosColRef().get();
+                return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            } catch (err) {
+                console.error('Error cargando fotos de la nube:', err);
+                return [];
+            }
+        }
+
+        // --- Guardado: cada registro se guarda en SU PROPIO documento, así que
+        // si dos personas guardan cosas distintas casi al mismo tiempo, no se
+        // pisan entre sí (solo se sobrescribiría si ambos tocan el MISMO registro
+        // en el mismo instante, algo muy raro). ---
+        async function sincronizarFacturasNube(nuevoAllData) {
+            if (!db) return;
+            try {
+                const idsNuevos = new Set(nuevoAllData.map(d => String(d.id)));
+                const eliminados = facturasSyncCache.filter(d => !idsNuevos.has(String(d.id)));
+                const batch = db.batch();
+                nuevoAllData.forEach(d => batch.set(facturasColRef().doc(String(d.id)), d));
+                eliminados.forEach(d => batch.delete(facturasColRef().doc(String(d.id))));
+                await batch.commit();
+                facturasSyncCache = nuevoAllData.map(d => ({ ...d }));
+            } catch (err) {
+                console.error('Error guardando facturas en la nube:', err);
+            }
+        }
+
+        async function sincronizarDistribucionNube(nuevaDistribucion) {
+            if (!db) return;
+            try {
+                const idsNuevos = new Set(Object.keys(nuevaDistribucion));
+                const idsAntes = new Set(Object.keys(distribucionSyncCache || {}));
+                const batch = db.batch();
+                idsNuevos.forEach(id => {
+                    batch.set(distribucionColRef().doc(id), { asignaciones: nuevaDistribucion[id] });
+                });
+                [...idsAntes].filter(id => !idsNuevos.has(id)).forEach(id => {
+                    batch.delete(distribucionColRef().doc(id));
+                });
+                await batch.commit();
+                distribucionSyncCache = JSON.parse(JSON.stringify(nuevaDistribucion));
+            } catch (err) {
+                console.error('Error guardando distribución en la nube:', err);
+            }
+        }
+
+        async function sincronizarManoObraNube(nuevaManoObra) {
+            if (!db) return;
+            try {
+                const idsNuevos = new Set(nuevaManoObra.map(r => String(r.id)));
+                const eliminados = manoObraSyncCache.filter(r => !idsNuevos.has(String(r.id)));
+                const batch = db.batch();
+                nuevaManoObra.forEach(r => batch.set(manoObraColRef().doc(String(r.id)), r));
+                eliminados.forEach(r => batch.delete(manoObraColRef().doc(String(r.id))));
+                await batch.commit();
+                manoObraSyncCache = nuevaManoObra.map(r => ({ ...r }));
+            } catch (err) {
+                console.error('Error guardando mano de obra en la nube:', err);
+            }
+        }
+
+        async function guardarConfigNube() {
+            if (!db) return;
+            try {
+                await configDocRef().set({
+                    budget: parseFloat(document.getElementById('budgetInput')?.value) || 35000,
+                    tarifaHoraDefault: tarifaHoraDefaultCache
+                }, { merge: true });
+            } catch (err) {
+                console.error('Error guardando configuración en la nube:', err);
+            }
+        }
+
+        // Recarga manual (sin recargar toda la página) para traer lo último
+        // que haya guardado otra persona desde su propio celular/PC.
+        async function actualizarDesdeNube() {
+            const btn = document.getElementById('btnActualizarNube');
+            if (btn) { btn.disabled = true; btn.textContent = '🔄 Actualizando…'; }
+            try {
+                const [facturas, config, dist, mo, fotos] = await Promise.all([
+                    cargarFacturasNube(), cargarConfigNube(), cargarDistribucionNube(),
+                    cargarManoObraNube(), cargarFotosNube()
+                ]);
+                allData = facturas.length ? facturas.map(normalizeRecord) : allData;
+                facturasSyncCache = facturas;
+                if (config) document.getElementById('budgetInput').value = parseFloat(config.budget) || 35000;
+                tarifaHoraDefaultCache = parseFloat(config?.tarifaHoraDefault) || 15;
+                distribucion = dist;
+                distribucionSyncCache = JSON.parse(JSON.stringify(dist));
+                manoObraCache = mo;
+                manoObraSyncCache = mo.map(r => ({ ...r }));
+                fotosCache = fotos;
+                init();
+                alert('✅ Información actualizada con lo más reciente de la nube.');
+            } catch (err) {
+                alert('No se pudo actualizar. Revisa tu conexión a internet.');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '🔄 Actualizar'; }
+            }
+        }
+
+        // Datos integrados (versión ampliada con los dos PDFs)
+        const BUILTIN = [];
+
+        // ============================================================
+        // 2. HELPERS
+        // ============================================================
+        function round2(v) { return Math.round(v * 100) / 100; }
+
+        function parseDate(s) { if (!s) return null; const d = s.split('/'); return new Date(`${d[2]}-${d[1]}-${d[0]}`); }
+
+        function genId() { return 'itm_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 8); }
+
+        function normalizeRecord(d) {
+            return {
+                id: d.id || genId(),
+                factura: String(d.factura || ''),
+                proveedor: String(d.proveedor || ''),
+                fecha: String(d.fecha || ''),
+                total_factura: parseFloat(d.total_factura) || 0,
+                codigo: String(d.codigo || ''),
+                descripcion: String(d.descripcion || ''),
+                cant: parseFloat(d.cant) || 0,
+                und: String(d.und || ''),
+                p_unit: parseFloat(d.p_unit) || 0,
+                gravada: round2(parseFloat(d.gravada) || 0),
+                tipo: d.tipo === 'H' ? 'H' : 'M',
+                proyecto: PROYECTOS.includes(d.proyecto) ? d.proyecto : 'Sin asignar'
+            };
+        }
+
+        function getStoredState() {
+            // Ya no se lee del navegador: se usa lo que haya en memoria, cargado
+            // previamente desde la nube (ver loadSavedData).
+            return { allData, budget: parseFloat(document.getElementById('budgetInput')?.value) || 35000 };
+        }
+
+        function saveAppState() {
+            sincronizarFacturasNube(allData);
+            guardarConfigNube();
+        }
+
+        async function loadSavedData() {
+            const [facturas, config, dist, mo] = await Promise.all([
+                cargarFacturasNube(), cargarConfigNube(), cargarDistribucionNube(), cargarManoObraNube()
+            ]);
+            if (!facturas.length) return false;
+            allData = facturas.map(normalizeRecord);
+            facturasSyncCache = facturas;
+            if (config) {
+                document.getElementById('budgetInput').value = parseFloat(config.budget) || 35000;
+                tarifaHoraDefaultCache = parseFloat(config.tarifaHoraDefault) || 15;
+            }
+            distribucion = dist;
+            distribucionSyncCache = JSON.parse(JSON.stringify(dist));
+            manoObraCache = mo;
+            manoObraSyncCache = mo.map(r => ({ ...r }));
+            mergeNuevasFacturasBuiltin();
+            init();
+            return true;
+        }
+
+        // Si en el código se agregan nuevas facturas (BUILTIN) que la nube aún no
+        // tiene guardadas, se agregan automáticamente a lo que ya existe y se
+        // guardan, sin tocar ni perder nada de lo que ya había (proyectos,
+        // distribución, etc). Se comparte con todos los que usen la app.
+        function mergeNuevasFacturasBuiltin() {
+            const facturasExistentes = new Set(allData.map(d => d.factura));
+            const nuevas = BUILTIN.filter(d => !facturasExistentes.has(d.factura));
+            if (!nuevas.length) return false;
+            const nuevasConId = nuevas.map(d => ({ ...d, id: genId(), gravada: round2(d.gravada), proyecto: d.proyecto || 'Sin asignar' }));
+            allData = allData.concat(nuevasConId);
+            saveAppState();
+            return true;
+        }
+
+        // ============================================================
+        // 2b. DISTRIBUCIÓN DE MATERIALES POR PROYECTO
+        // ============================================================
+        function getDistribucion() {
+            // Ya está en memoria (cargada desde la nube al iniciar la app).
+            return distribucion || {};
+        }
+
+        function saveDistribucion() {
+            sincronizarDistribucionNube(distribucion);
+        }
+
+        // Devuelve las asignaciones "efectivas" de cantidad de un material a proyectos.
+        // Si el usuario ha creado una distribución manual, se usa esa (y lo que falte por
+        // asignar queda en "Sin asignar"). Si no, se respeta el proyecto original de la fila.
+        function getAsignaciones(d) {
+            const custom = distribucion[d.id];
+            if (custom && custom.length) {
+                const asignado = round2(custom.reduce((a, c) => a + (parseFloat(c.cantidad) || 0), 0));
+                const pendiente = round2(d.cant - asignado);
+                const result = custom.map(c => ({ proyecto: c.proyecto, cantidad: parseFloat(c.cantidad) || 0 }));
+                if (pendiente > 0.001) result.push({ proyecto: 'Sin asignar', cantidad: pendiente });
+                return result;
+            }
+            return [{ proyecto: d.proyecto || 'Sin asignar', cantidad: d.cant }];
+        }
+
+        // Valor gravado correspondiente a una cantidad parcial de un material
+        function gravadaPorCantidad(d, cantidad) {
+            if (!d.cant || d.cant <= 0) return 0;
+            return round2((d.gravada / d.cant) * cantidad);
+        }
+
+        function asignarDistribucion(id, proyecto, cantidad) {
+            const d = allData.find(x => x.id === id);
+            if (!d) return;
+            cantidad = parseFloat(cantidad);
+            if (!proyecto || !cantidad || cantidad <= 0) { alert('Selecciona un proyecto y una cantidad válida (> 0).'); return; }
+            const actuales = distribucion[id] || [];
+            const asignadoActual = actuales.reduce((a, c) => a + (parseFloat(c.cantidad) || 0), 0);
+            const disponible = round2(d.cant - asignadoActual);
+            if (cantidad > disponible + 0.001) {
+                alert(`Solo quedan ${disponible} ${d.und} disponibles para distribuir de este material.`);
+                return;
+            }
+            const existente = actuales.find(c => c.proyecto === proyecto);
+            if (existente) existente.cantidad = round2((parseFloat(existente.cantidad) || 0) + cantidad);
+            else actuales.push({ proyecto, cantidad: round2(cantidad) });
+            distribucion[id] = actuales;
+            saveDistribucion();
+            renderDistribucion();
+            renderAvance();
+        }
+
+        function quitarAsignacion(id, proyecto) {
+            if (!distribucion[id]) return;
+            distribucion[id] = distribucion[id].filter(c => c.proyecto !== proyecto);
+            if (!distribucion[id].length) delete distribucion[id];
+            saveDistribucion();
+            renderDistribucion();
+            renderAvance();
+        }
+
+        function limpiarDistribucionMaterial(id) {
+            if (!confirm('¿Quitar toda la distribución de este material y dejarlo como estaba?')) return;
+            delete distribucion[id];
+            saveDistribucion();
+            renderDistribucion();
+            renderAvance();
+        }
+
+        // ============================================================
+        // 3. LOAD DATA
+        // ============================================================
+        function loadBuiltin(confirmReset = true) {
+            // Protegido con contraseña cuando lo activa un usuario (no en la carga inicial automática)
+            if (confirmReset) {
+                const intento = prompt('🔒 Ingresa la contraseña para restaurar/borrar los datos:');
+                if (intento === null) return; // canceló
+                if (intento !== PASSWORD_ELIMINAR) { alert('❌ Contraseña incorrecta. No se puede restaurar los datos.'); return; }
+            }
+            if (confirmReset && allData?.length && !confirm('Esto reemplazara la informacion guardada por los datos integrados. Deseas continuar?')) {
+                return;
+            }
+            allData = BUILTIN.map(d => ({ ...d, id: genId(), gravada: round2(d.gravada), proyecto: d.proyecto || 'Sin asignar' }));
+            document.getElementById('budgetInput').value = 35000;
+            distribucion = {};
+            saveDistribucion();
+            saveAppState();
+            init();
+        }
+
+        // ============================================================
+        // 3b. LECTURA DE FACTURAS PDF (Almacenes Vidri, Inversiones Lemus, Freund)
+        // ============================================================
+        const HERRAMIENTA_KW = [
+            'broca','disco','casco','guante','serrucho','cinta metrica','cinta métrica','flexometro','flexómetro',
+            'adaptador','taladro','martillo','sierra','llave','alicate','desarmador','destornillador','pinza',
+            'nivel','escuadra','careta','lente','gafas','bota','arnes','arnés','brocha','rodillo','espatula','espátula',
+            'cepillo','prensa','gato','carretilla','escalera','pistola','grapadora','remachadora','cautin','cautín',
+            'esmeril','pulidora','cortadora','engrapadora','marcador','cincel','lima','punta','dado','ratchet','maceta',
+            'extension','extensión','foco','lampara','lámpara','protección','anticorte','soldar','mascarilla','tijera',
+            'wipe','bolso p/htas','bolso','p/htas'
+        ];
+        const MATERIAL_KW = [
+            'tornillo','cable','cemento','arena','grava','tubo','poliducto','angulo','ángulo','lamina','lámina','clavo',
+            'pintura','thinner','pega','silicon','silicón','varilla','alambre','malla','block','ladrillo','pvc','codo',
+            'tee','union','unión','valvula','válvula','teflon','teflón','lija','electrodo','manguera','abrazadera',
+            'tuerca','arandela','rondana','pija','sellador','resina','yeso','tablaroca','tablayeso','durlock','solvente',
+            'latex','látex','excello','porcelana'
+        ];
+        function clasificarTipo(desc) {
+            const d = (desc || '').toLowerCase();
+            for (const kw of HERRAMIENTA_KW) if (d.includes(kw)) return 'H';
+            for (const kw of MATERIAL_KW) if (d.includes(kw)) return 'M';
+            return 'M'; // por defecto Material
+        }
+        const pfNum = s => parseFloat(String(s).replace(/,/g, '')) || 0;
+        const esNum = t => /^-?[\d,]+\.\d+$/.test(String(t).replace(/,/g, m => m)); // número con decimales
+
+        // Extrae "palabras" con posición (x, y) usando pdf.js
+        async function pdfExtraerPalabras(arrayBuffer) {
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const palabras = [];
+            for (let p = 1; p <= pdf.numPages; p++) {
+                const page = await pdf.getPage(p);
+                const vh = page.getViewport({ scale: 1 }).height;
+                const content = await page.getTextContent();
+                for (const item of content.items) {
+                    const str = (item.str || '');
+                    if (!str.trim()) continue;
+                    const x = item.transform[4];
+                    const yTop = vh - item.transform[5]; // medido desde arriba (como pdfplumber)
+                    const width = item.width || 0;
+                    const partes = str.split(/\s+/).filter(Boolean);
+                    if (partes.length <= 1) {
+                        palabras.push({ text: str.trim(), x, y: p * 2000 + yTop });
+                    } else {
+                        // repartir x estimando la posición de cada palabra dentro del item
+                        let acc = 0;
+                        for (const part of partes) {
+                            const idx = str.indexOf(part, acc);
+                            palabras.push({ text: part, x: x + width * (idx / str.length), y: p * 2000 + yTop });
+                            acc = idx + part.length;
+                        }
+                    }
+                }
+            }
+            return palabras;
+        }
+        // Agrupa palabras en líneas por 'y'
+        function pdfAgruparLineas(palabras) {
+            const map = {};
+            for (const w of palabras) { const k = Math.round(w.y / 3); (map[k] = map[k] || []).push(w); }
+            return Object.keys(map).map(Number).sort((a, b) => a - b).map(k => {
+                const ws = map[k].sort((a, b) => a.x - b.x);
+                return { y: ws[0].y, words: ws, text: ws.map(w => w.text).join(' ') };
+            });
+        }
+        function detectarProveedorPDF(fullText) {
+            const t = fullText.toUpperCase();
+            if (t.includes('ALMACENES VIDRI')) return 'vidri';
+            if (t.includes('FREUND')) return 'freund';
+            if (t.includes('POS DAVIVIENDA') || t.includes('VENTAS TOTALES')) return 'lemus';
+            return null;
+        }
+
+        // ---- Parser Almacenes Vidri ----
+        const RE_VIDRI = /^(\d+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+?)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)$/;
+        function parseVidri(lineas) {
+            const items = []; let activo = true;
+            for (const ln of lineas) {
+                const t = ln.text.trim();
+                if (/Detalles/.test(t) || /Total en letras/i.test(t) || /Suma Total/i.test(t)) activo = false;
+                if (!activo) continue;
+                const m = t.match(RE_VIDRI);
+                if (m) items.push({ codigo: m[2], cant: parseInt(m[3]), und: m[4], descripcion: m[5].trim(),
+                    p_unit: pfNum(m[6]), gravada: pfNum(m[10]) });
+                else if (items.length && t && !/^\d/.test(t)) items[items.length - 1].descripcion += ' ' + t;
+            }
+            items.forEach(it => it.tipo = clasificarTipo(it.descripcion));
+            return items;
+        }
+        function metaVidri(text) {
+            const f = text.match(/Numero de control Vidri:\s*(\S+)/i);
+            const nc = text.match(/N[uú]mero de Control:\s*(\S+)/i);
+            const fe = text.match(/Fecha y Hora de Generaci[oó]n:\s*(\d{2}\/\d{2}\/\d{4})/i);
+            const to = text.match(/Total a pagar:\s*\$?([\d,]+\.\d{2})/i);
+            return { proveedor: 'ALMACENES VIDRI', factura: f ? f[1] : (nc ? nc[1].slice(-8) : ''),
+                fecha: fe ? fe[1] : '', total: to ? pfNum(to[1]) : 0 };
+        }
+
+        // ---- Parser Inversiones Lemus (formato POS / marca TOTAL) ----
+        const RE_LEMUS = /^([\d,]+\.\d+)\s+(\S+)\s+(.+?)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)$/;
+        function parseLemus(lineas) {
+            const items = []; let activo = true;
+            for (const ln of lineas) {
+                const t = ln.text.trim();
+                if (/Total del Descuento/i.test(t) || /^Recibido/i.test(t) || /SUMAS/.test(t)) activo = false;
+                if (!activo) continue;
+                const m = t.match(RE_LEMUS);
+                if (m && /^\d+\.\d+$/.test(m[1])) items.push({ codigo: m[2], cant: pfNum(m[1]), und: 'Unidad',
+                    descripcion: m[3].trim(), p_unit: pfNum(m[4]), gravada: pfNum(m[5]) });
+                else if (items.length && t && !/^\d/.test(t)) items[items.length - 1].descripcion += ' ' + t;
+            }
+            items.forEach(it => it.tipo = clasificarTipo(it.descripcion));
+            return items;
+        }
+        function metaLemus(text) {
+            const f = text.match(/DTE-\d+-\S+-0*(\d+)/);
+            const fe = text.match(/(\d{2}\/\d{2}\/\d{4})/);
+            const to = text.match(/VENTAS TOTALES\s+([\d,]+\.\d{2})/i);
+            return { proveedor: 'INVERSIONES LEMUS', factura: f ? f[1] : '',
+                fecha: fe ? fe[1] : '', total: to ? pfNum(to[1]) : 0 };
+        }
+
+        // ---- Parser Freund (basado en posiciones de columna) ----
+        function parseFreund(lineas) {
+            let sumasY = Infinity;
+            for (const ln of lineas) {
+                if (/Sumas de Ventas/i.test(ln.text) || /Suma total de operaciones/i.test(ln.text)) { sumasY = ln.y; break; }
+            }
+            const anchors = [];
+            for (const ln of lineas) {
+                const ws = ln.words; if (!ws.length) continue;
+                const first = ws[0];
+                const money = ws.filter(w => w.x > 385 && esNum(w.text));
+                if (/^\d+$/.test(first.text) && first.x < 42 && money.length >= 4 && first.y < sumasY) {
+                    const cod = (ws.find(w => w.x >= 42 && w.x < 90) || {}).text || '';
+                    const cw = ws.filter(w => w.x >= 175 && w.x < 200 && /^\d+(\.\d+)?$/.test(w.text));
+                    const unidad = (ws.find(w => w.x >= 90 && w.x < 135) || {}).text || 'Unidad';
+                    anchors.push({ y: first.y, codigo: cod, cant: cw.length ? pfNum(cw[0].text) : 1, und: unidad,
+                        p_unit: pfNum(money[0].text), gravada: pfNum(money[money.length - 1].text),
+                        descripcion: ws.filter(w => w.x >= 195 && w.x <= 385).map(w => w.text).join(' ').trim() });
+                }
+            }
+            if (!anchors.length) return [];
+            const firstY = Math.min(...anchors.map(a => a.y));
+            const anchorYs = new Set(anchors.map(a => a.y));
+            for (const ln of lineas) {
+                const y = ln.y;
+                if (anchorYs.has(y) || y < firstY - 6 || y > sumasY) continue;
+                const dw = ln.words.filter(w => w.x >= 195 && w.x <= 385);
+                if (!dw.length) continue;
+                if (ln.words.some(w => w.x < 90 && /^\d/.test(w.text))) continue;
+                const txt = dw.map(w => w.text).join(' ').trim();
+                if (!txt || /Sumas|Suma total|Descripci/i.test(txt)) continue;
+                const vacias = anchors.filter(a => !a.descripcion);
+                const cand = vacias.length ? vacias : anchors;
+                let best = cand[0], bd = Infinity;
+                for (const a of cand) { const d = Math.abs(a.y - y); if (d < bd) { bd = d; best = a; } }
+                best.descripcion = (best.descripcion + ' ' + txt).trim();
+            }
+            anchors.forEach(it => it.tipo = clasificarTipo(it.descripcion));
+            return anchors;
+        }
+        function metaFreund(text) {
+            const f = text.match(/DTE-\d+-\S+-0*(\d+)/);
+            const fe = text.match(/(\d{2}\/\d{2}\/\d{4})/);
+            const to = text.match(/TOTAL A PAGAR:\s*([\d,]+\.\d{2})/i);
+            return { proveedor: 'FREUND', factura: f ? f[1] : '',
+                fecha: fe ? fe[1] : '', total: to ? pfNum(to[1]) : 0 };
+        }
+
+        async function leerFacturaPDF(file) {
+            if (!window.pdfjsLib) throw new Error('No se pudo cargar el lector de PDF (revisa tu conexión a internet).');
+            const buf = await file.arrayBuffer();
+            const palabras = await pdfExtraerPalabras(buf);
+            const lineas = pdfAgruparLineas(palabras);
+            const fullText = lineas.map(l => l.text).join('\n');
+            if (!fullText.trim()) throw new Error('el PDF no tiene texto (parece escaneado/foto); no se puede leer automáticamente.');
+            const prov = detectarProveedorPDF(fullText);
+            if (!prov) throw new Error('proveedor no reconocido (solo Vidri, Inversiones Lemus y Freund).');
+            let meta, items;
+            if (prov === 'vidri') { meta = metaVidri(fullText); items = parseVidri(lineas); }
+            else if (prov === 'lemus') { meta = metaLemus(fullText); items = parseLemus(lineas); }
+            else { meta = metaFreund(fullText); items = parseFreund(lineas); }
+            if (!items.length) throw new Error('no se detectaron productos en la factura.');
+            return items.map(it => ({
+                factura: meta.factura, proveedor: meta.proveedor, fecha: meta.fecha, total_factura: meta.total,
+                codigo: it.codigo, descripcion: it.descripcion, cant: it.cant, und: it.und || 'Unidad',
+                p_unit: it.p_unit, gravada: it.gravada, tipo: it.tipo, proyecto: 'Sin asignar'
+            }));
+        }
+
+        // Lectura de Excel / CSV (una hoja) -> registros mapeados
+        function leerSpreadsheet(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('no se pudo leer el archivo.'));
+                reader.onload = function(e) {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const json = XLSX.utils.sheet_to_json(firstSheet);
+                        if (!json.length) { reject(new Error('el archivo está vacío o sin datos válidos.')); return; }
+                        const mapped = json.map(row => {
+                            const get = (keys) => { for (let k of keys) { if (row[k] !== undefined && row[k] !== null) return row[k]; } return undefined; };
+                            let tipo = String(get(['Tipo', 'tipo', 'Type']) || '');
+                            const p_unit = parseFloat(get(['Precio Unitario', 'p_unit', 'Price']) || 0);
+                            if (tipo && !['M', 'H'].includes(tipo)) tipo = (p_unit > 2) ? 'H' : 'M';
+                            let proyecto = String(get(['Proyecto', 'proyecto', 'Project']) || 'Sin asignar');
+                            if (!PROYECTOS.includes(proyecto)) proyecto = 'Sin asignar';
+                            return {
+                                factura: String(get(['Factura', 'factura', 'ID']) || ''),
+                                proveedor: String(get(['Proveedor', 'proveedor', 'Supplier']) || ''),
+                                fecha: String(get(['Fecha', 'fecha', 'Date']) || ''),
+                                total_factura: parseFloat(get(['Total Factura', 'total_factura', 'Total']) || 0),
+                                codigo: String(get(['Código', 'codigo', 'Code']) || ''),
+                                descripcion: String(get(['Descripción', 'descripcion', 'Description']) || ''),
+                                cant: parseFloat(get(['Cantidad', 'cant', 'Qty']) || 0),
+                                und: String(get(['Unidad', 'und', 'Unit']) || ''),
+                                p_unit, gravada: parseFloat(get(['Gravado', 'gravada', 'Total']) || 0), tipo, proyecto
+                            };
+                        });
+                        resolve(mapped);
+                    } catch (err) { reject(err); }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Clave para identificar una factura ya ingresada (nº de factura + proveedor)
+        const claveFactura = (fac, prov) => String(fac || '').trim().toUpperCase() + '|||' + String(prov || '').trim().toUpperCase();
+
+        // Maneja Excel/CSV, PDF, y fotos/escaneos (uno o varios archivos a la vez)
+        async function handleFileUpload(event) {
+            const files = Array.from(event.target.files || []);
+            event.target.value = '';
+            if (!files.length) return;
+            const label = document.querySelector('label[for="fileInput"]');
+            const txtOrig = label ? label.textContent : '';
+            if (label) label.textContent = '⏳ Procesando…';
+            const IMG = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+
+            // Separar archivos automáticos (Excel/CSV/PDF-digital) de los que necesitan OCR (foto/escaneo)
+            const autoFiles = [], ocrFiles = [];
+            for (const file of files) {
+                const ext = (file.name.split('.').pop() || '').toLowerCase();
+                if (IMG.includes(ext)) { ocrFiles.push(file); continue; }
+                if (ext === 'pdf') {
+                    let tieneTexto = false;
+                    try {
+                        const buf = await file.arrayBuffer();
+                        const pal = await pdfExtraerPalabras(buf);
+                        tieneTexto = pal.map(p => p.text).join('').trim().length > 20;
+                    } catch (_) { tieneTexto = true; } // si falla el peek, se intenta como digital
+                    (tieneTexto ? autoFiles : ocrFiles).push(file);
+                } else {
+                    autoFiles.push(file);
+                }
+            }
+
+            // 1) Procesar los automáticos (con anti-duplicados)
+            if (autoFiles.length) await procesarAuto(autoFiles);
+            if (label) label.textContent = txtOrig;
+
+            // 2) Procesar los de OCR uno por uno con ventana de revisión
+            if (ocrFiles.length) iniciarColaOCR(ocrFiles);
+        }
+
+        async function procesarAuto(files) {
+            const existentes = new Set(allData.map(d => claveFactura(d.factura, d.proveedor)));
+            let nuevos = []; const errores = []; const duplicadas = [];
+            for (const file of files) {
+                const ext = (file.name.split('.').pop() || '').toLowerCase();
+                try {
+                    const recs = (ext === 'pdf') ? await leerFacturaPDF(file) : await leerSpreadsheet(file);
+                    if (ext === 'pdf' && recs.length) {
+                        const fac = recs[0].factura, prov = recs[0].proveedor;
+                        if (String(fac || '').trim() && existentes.has(claveFactura(fac, prov))) {
+                            duplicadas.push((fac || '(sin número)') + ' — ' + (prov || 'sin proveedor'));
+                            continue;
+                        }
+                        existentes.add(claveFactura(fac, prov));
+                    }
+                    nuevos = nuevos.concat(recs);
+                } catch (err) {
+                    errores.push(file.name + ': ' + (err.message || err));
+                }
+            }
+            if (nuevos.length) {
+                const newData = nuevos.map(d => ({ ...d, id: genId(), gravada: round2(d.gravada || d.cant * d.p_unit || 0) }));
+                allData = allData.concat(newData);
+                saveAppState();
+                init();
+            }
+            let msg = '';
+            if (nuevos.length) msg += '✅ ' + nuevos.length + ' registros integrados. Total ahora: ' + allData.length + '.';
+            if (duplicadas.length) msg += (msg ? '\n\n' : '') + '🚫 Esta(s) factura(s) ya se encuentra(n) ingresada(s) y NO se agregaron:\n• ' + duplicadas.join('\n• ');
+            if (errores.length) msg += (msg ? '\n\n' : '') + '⚠️ No se pudieron leer:\n• ' + errores.join('\n• ');
+            if (msg) alert(msg);
+        }
+
+        // ============================================================
+        // 3c. OCR: leer facturas en FOTO / ESCANEADAS (con revisión manual)
+        // ============================================================
+        let _ocrCola = [];       // archivos pendientes de revisar
+        let _ocrActual = null;   // { file }
+
+        function iniciarColaOCR(files) {
+            _ocrCola = files.slice();
+            procesarSiguienteOCR();
+        }
+        async function procesarSiguienteOCR() {
+            if (!_ocrCola.length) return;
+            const file = _ocrCola.shift();
+            _ocrActual = { file };
+            if (!window.Tesseract) { alert('No se pudo cargar el lector de fotos (OCR). Revisa tu conexión a internet e inténtalo de nuevo.'); return; }
+            const label = document.querySelector('label[for="fileInput"]');
+            const txtOrig = label ? label.textContent : '';
+            if (label) label.textContent = '🔎 Leyendo foto…';
+            try {
+                // obtener una imagen: si es PDF escaneado, se rasteriza la 1ª página
+                let imagen = file;
+                const ext = (file.name.split('.').pop() || '').toLowerCase();
+                if (ext === 'pdf') imagen = await pdfPrimeraPaginaACanvas(await file.arrayBuffer());
+                const { data } = await Tesseract.recognize(imagen, 'spa', {});
+                const texto = data.text || '';
+                abrirRevisionOCR(file.name, texto);
+            } catch (err) {
+                alert('No se pudo leer la imagen "' + file.name + '": ' + (err.message || err));
+                procesarSiguienteOCR();
+            } finally {
+                if (label) label.textContent = txtOrig;
+            }
+        }
+
+        async function pdfPrimeraPaginaACanvas(arrayBuffer) {
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const page = await pdf.getPage(1);
+            const viewport = page.getViewport({ scale: 2 });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width; canvas.height = viewport.height;
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+            return canvas;
+        }
+
+        // Extrae metadatos genéricos de una factura DTE a partir del texto OCR
+        function ocrExtraerMeta(texto) {
+            const T = texto;
+            let proveedor = '';
+            let m = T.match(/Nombre o Raz[oó]n Social:\s*([^\n]+)/i);
+            if (m) proveedor = m[1].trim().replace(/\s{2,}.*$/, '');
+            if (/ALMACENES VIDRI/i.test(T)) proveedor = 'ALMACENES VIDRI';
+            else if (/FREUND/i.test(T)) proveedor = 'FREUND';
+            else if (/POS Davivienda|VENTAS TOTALES/i.test(T)) proveedor = 'INVERSIONES LEMUS';
+            const f = T.match(/DTE-\d+-\S+-0*(\d+)/) || T.match(/Numero de control[^\d]*(\S+)/i);
+            const fe = T.match(/(\d{2}\/\d{2}\/\d{2,4})/);
+            return { proveedor: proveedor || '', factura: f ? (f[1] || '') : '', fecha: fe ? fe[1] : '' };
+        }
+
+        // Intenta detectar filas de productos del texto OCR (best-effort, luego se revisa a mano)
+        function ocrParsearItems(texto) {
+            const lineas = texto.split('\n').map(t => ({ text: t.replace(/\s{2,}/g, ' ').trim(), words: [] })).filter(l => l.text);
+            const prov = detectarProveedorPDF(texto);
+            let items = [];
+            try {
+                if (prov === 'vidri') items = parseVidri(lineas);
+                else if (prov === 'lemus') items = parseLemus(lineas);
+            } catch (_) {}
+            // Fallback genérico: líneas que terminan con un número decimal y tienen texto
+            if (!items.length) {
+                for (const l of lineas) {
+                    const t = l.text;
+                    const mm = t.match(/^(\d+(?:[.,]\d+)?)\s+(.*?)\s+([\d.,]+)$/);
+                    if (mm && /[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,}/.test(mm[2]) && mm[2].length > 4) {
+                        const cant = parseFloat(mm[1].replace(',', '.')) || 1;
+                        const grav = pfNum(mm[3]);
+                        const desc = mm[2].trim();
+                        if (grav > 0) items.push({ cant, codigo: '', descripcion: desc, p_unit: cant ? grav / cant : grav, gravada: grav, tipo: clasificarTipo(desc) });
+                    }
+                }
+            }
+            return items;
+        }
+
+        function abrirRevisionOCR(nombre, texto) {
+            const meta = ocrExtraerMeta(texto);
+            const items = ocrParsearItems(texto);
+            document.getElementById('ocrArchivoNombre').textContent = '(' + nombre + ')';
+            document.getElementById('ocrProveedor').value = meta.proveedor;
+            document.getElementById('ocrFactura').value = meta.factura;
+            document.getElementById('ocrFecha').value = meta.fecha;
+            document.getElementById('ocrRawText').value = texto;
+            document.getElementById('ocrRawWrap').style.display = 'none';
+            const tb = document.getElementById('ocrTbody');
+            tb.innerHTML = '';
+            if (items.length) items.forEach(it => ocrAgregarFila(it));
+            else ocrAgregarFila();
+            ocrActualizarTotal();
+            document.getElementById('modalOCR').classList.add('active');
+        }
+
+        function ocrAgregarFila(it) {
+            it = it || {};
+            const tb = document.getElementById('ocrTbody');
+            const tr = document.createElement('tr');
+            const val = v => (v === undefined || v === null) ? '' : v;
+            tr.innerHTML =
+                `<td><input type="number" step="any" class="ocr-cant" value="${val(it.cant)}" style="width:60px;" oninput="ocrActualizarTotal()"></td>` +
+                `<td><input type="text" class="ocr-cod" value="${val(it.codigo)}" style="width:90px;"></td>` +
+                `<td><input type="text" class="ocr-desc" value="${String(val(it.descripcion)).replace(/"/g, '&quot;')}" style="width:100%;min-width:220px;"></td>` +
+                `<td><input type="number" step="any" class="ocr-pu" value="${val(it.p_unit)}" style="width:80px;"></td>` +
+                `<td><input type="number" step="any" class="ocr-grav" value="${val(it.gravada)}" style="width:80px;" oninput="ocrActualizarTotal()"></td>` +
+                `<td><select class="ocr-tipo"><option value="M"${it.tipo !== 'H' ? ' selected' : ''}>Material</option><option value="H"${it.tipo === 'H' ? ' selected' : ''}>Herramienta</option></select></td>` +
+                `<td><button class="btn btn-danger" style="padding:4px 10px;" onclick="this.closest('tr').remove(); ocrActualizarTotal();">✕</button></td>`;
+            tb.appendChild(tr);
+        }
+
+        function ocrActualizarTotal() {
+            let s = 0;
+            document.querySelectorAll('#ocrTbody .ocr-grav').forEach(i => s += parseFloat(i.value) || 0);
+            document.getElementById('ocrTotalGravado').textContent = 'Total gravado: $' + s.toFixed(2);
+        }
+
+        function cerrarOCR() {
+            closeModal('modalOCR');
+            _ocrActual = null;
+            procesarSiguienteOCR(); // continuar con la siguiente foto en cola, si hay
+        }
+
+        function ocrAgregarAlDashboard() {
+            const proveedor = document.getElementById('ocrProveedor').value.trim();
+            const factura = document.getElementById('ocrFactura').value.trim();
+            const fecha = document.getElementById('ocrFecha').value.trim();
+            const filas = Array.from(document.querySelectorAll('#ocrTbody tr'));
+            const recs = [];
+            filas.forEach(tr => {
+                const desc = tr.querySelector('.ocr-desc').value.trim();
+                const cant = parseFloat(tr.querySelector('.ocr-cant').value) || 0;
+                const p_unit = parseFloat(tr.querySelector('.ocr-pu').value) || 0;
+                const gravada = parseFloat(tr.querySelector('.ocr-grav').value) || 0;
+                if (!desc && !gravada) return; // fila vacía
+                recs.push({
+                    factura, proveedor, fecha, total_factura: 0,
+                    codigo: tr.querySelector('.ocr-cod').value.trim(),
+                    descripcion: desc, cant, und: 'Unidad', p_unit,
+                    gravada, tipo: tr.querySelector('.ocr-tipo').value, proyecto: 'Sin asignar'
+                });
+            });
+            if (!recs.length) { alert('Agrega al menos un producto con descripción o monto.'); return; }
+            // anti-duplicados por factura + proveedor
+            if (factura) {
+                const existe = allData.some(d => claveFactura(d.factura, d.proveedor) === claveFactura(factura, proveedor));
+                if (existe && !confirm('⚠️ Ya existe una factura "' + factura + '" de "' + proveedor + '" en el dashboard.\n\n¿Deseas agregarla de todos modos?')) return;
+            }
+            const newData = recs.map(d => ({ ...d, id: genId(), gravada: round2(d.gravada || d.cant * d.p_unit || 0) }));
+            allData = allData.concat(newData);
+            closeModal('modalOCR');
+            _ocrActual = null;
+            saveAppState();
+            init();
+            alert('✅ ' + newData.length + ' producto(s) agregado(s) desde la foto. Total ahora: ' + allData.length + '.');
+            procesarSiguienteOCR();
+        }
+
+        // ============================================================
+        // 4. INIT & FILTERS
+        // ============================================================
+        function init() {
+            const provs = [...new Set(allData.map(d => d.proveedor))].sort();
+            const facs = [...new Set(allData.map(d => d.factura))].sort();
+            document.getElementById('filtProv').innerHTML = '<option value="">Todos los proveedores</option>' + provs.map(p =>
+                `<option>${p}</option>`).join('');
+            document.getElementById('filtFac').innerHTML = '<option value="">Todas las facturas</option>' + facs.map(f =>
+                `<option>${f}</option>`).join('');
+            applyFilters();
+            renderFotosPorProyecto();
+            renderManoObra();
+            renderDistribucion();
+            renderAvance();
+        }
+
+        function applyFilters() {
+            const s = document.getElementById('srch').value.toLowerCase();
+            const pv = document.getElementById('filtProv').value;
+            const fv = document.getElementById('filtFac').value;
+            const fi = document.getElementById('filtFecIni').value ? new Date(document.getElementById('filtFecIni').value) :
+            null;
+            const ff = document.getElementById('filtFecFin').value ? new Date(document.getElementById('filtFecFin').value) :
+            null;
+
+            let tipoFilter = null;
+            if (curTab === 'M') tipoFilter = 'M';
+            else if (curTab === 'H') tipoFilter = 'H';
+
+            filtered = allData.filter(d => {
+                if (tipoFilter && d.tipo !== tipoFilter) return false;
+                if (pv && d.proveedor !== pv) return false;
+                if (fv && d.factura !== fv) return false;
+                if (s && !(d.descripcion.toLowerCase().includes(s) || d.codigo.toLowerCase().includes(s))) return false;
+                if (fi || ff) { const dt = parseDate(d.fecha); if (fi && dt < fi) return false; if (ff && dt > ff) return false; }
+                return true;
+            });
+
+            curPage = 1;
+            updateKPIs();
+            updateBudget();
+            renderCurrentTab();
+            updateCharts();
+            renderAvance(); // Actualizar avance si se cambian filtros (aunque usa allData, por si acaso)
+            refrescarRecurrentesSiEstaAbierto();
+        }
+
+        // Si el modal de Compras Recurrentes está abierto y llegan datos nuevos
+        // (Excel importado, recalcular, cambio de proyecto, etc.), se refresca solo.
+        function refrescarRecurrentesSiEstaAbierto() {
+            const modal = document.getElementById('modalRecurrentes');
+            if (modal && modal.classList.contains('active')) renderRecurrentesModal();
+        }
+
+        function clearFilters() {
+            document.getElementById('srch').value = '';
+            document.getElementById('filtProv').value = '';
+            document.getElementById('filtFac').value = '';
+            document.getElementById('filtFecIni').value = '';
+            document.getElementById('filtFecFin').value = '';
+            applyFilters();
+        }
+
+        // ============================================================
+        // 5. KPI CARDS
+        // ============================================================
+        // ============================================================
+        // 5b. RESUMEN GENERAL: Facturas + Mano de Obra vs Presupuesto
+        // ============================================================
+        // A diferencia de los KPI de arriba (que respetan los filtros/búsqueda
+        // activos), este resumen SIEMPRE usa el total real de TODAS las
+        // facturas más TODA la mano de obra, para que gerencia vea de un
+        // vistazo cuánto se ha gastado en total contra el presupuesto,
+        // sin importar en qué pestaña o filtro esté.
+        function renderResumenGeneral() {
+            const cont = document.getElementById('resumenGeneral');
+            if (!cont) return;
+
+            const totalFacturas = allData.reduce((a, d) => a + d.gravada, 0);
+            const registrosMO = getManoObra();
+            const totalManoObra = registrosMO.reduce((a, r) => a + (r.horas * r.costo), 0);
+            const granTotal = totalFacturas + totalManoObra;
+            const budget = parseFloat(document.getElementById('budgetInput')?.value) || 35000;
+            const restante = budget - granTotal;
+            const pct = budget > 0 ? (granTotal / budget * 100) : 0;
+
+            let claseSem = 'verde', texto = '🟢 Dentro del presupuesto';
+            if (granTotal > budget * 1.05) { claseSem = 'rojo'; texto = '🔴 Sobrepasado (>5%)'; }
+            else if (granTotal > budget) { claseSem = 'amarillo'; texto = '🟡 Alerta leve (≤5% sobre)'; }
+
+            const colorBarra = claseSem === 'rojo' ? '#e53e3e' : (claseSem === 'amarillo' ? '#d69e2e' : '#48bb78');
+
+            cont.innerHTML = `
+                <div class="rg-titulo">💼 Resumen General del Proyecto</div>
+                <div class="rg-item">
+                    <div class="rg-val">$${totalFacturas.toFixed(2)}</div>
+                    <div class="rg-lbl">Total Facturas (Materiales + Herramientas)</div>
+                </div>
+                <div class="rg-separador">+</div>
+                <div class="rg-item">
+                    <div class="rg-val">$${totalManoObra.toFixed(2)}</div>
+                    <div class="rg-lbl">Total Mano de Obra</div>
+                </div>
+                <div class="rg-separador">=</div>
+                <div class="rg-item">
+                    <div class="rg-val">$${granTotal.toFixed(2)}</div>
+                    <div class="rg-lbl">Gasto Total Acumulado</div>
+                </div>
+                <div class="rg-item">
+                    <div class="rg-val">$${budget.toFixed(2)}</div>
+                    <div class="rg-lbl">Presupuesto Asignado</div>
+                </div>
+                <div class="rg-item">
+                    <div class="rg-val">${pct.toFixed(1)}%</div>
+                    <div class="rg-lbl">Ejecutado</div>
+                </div>
+                <div class="rg-item">
+                    <div class="rg-val">$${restante.toFixed(2)}</div>
+                    <div class="rg-lbl">${restante >= 0 ? 'Disponible' : 'Excedido'}</div>
+                </div>
+                <div class="rg-semaforo ${claseSem}">${texto}</div>
+                <div class="rg-barra-bg">
+                    <div class="rg-barra-fill" style="width:${Math.min(pct, 100)}%; background:${colorBarra};"></div>
+                </div>
+            `;
+        }
+
+        function updateKPIs() {
+            const mat = filtered.filter(d => d.tipo === 'M');
+            const her = filtered.filter(d => d.tipo === 'H');
+            const tot = filtered.reduce((a, d) => a + d.gravada, 0);
+            const mTotal = mat.reduce((a, d) => a + d.gravada, 0);
+            const hTotal = her.reduce((a, d) => a + d.gravada, 0);
+            const facs = new Set(filtered.map(d => d.factura)).size;
+
+            // Calcular total de mano de obra
+            const registros = getManoObra();
+            const totalManoObra = registros.reduce((a, r) => a + (r.horas * r.costo), 0);
+
+            document.getElementById('kpiCards').innerHTML = `
+                <div class="card"><div class="card-val">${filtered.length}</div><div class="card-lbl">Total ítems</div></div>
+                <div class="card orange"><div class="card-val">${facs}</div><div class="card-lbl">Facturas</div></div>
+                <div class="card"><div class="card-val">$${tot.toFixed(2)}</div><div class="card-lbl">Total gravado</div></div>
+                <div class="card green"><div class="card-val">$${mTotal.toFixed(2)}</div><div class="card-lbl">Materiales</div></div>
+                <div class="card orange"><div class="card-val">$${hTotal.toFixed(2)}</div><div class="card-lbl">Herramientas</div></div>
+                <div class="card purple"><div class="card-val">$${totalManoObra.toFixed(2)}</div><div class="card-lbl">Mano de obra</div></div>
+            `;
+            renderResumenGeneral();
+        }
+
+        // ============================================================
+        // 6. BUDGET
+        // ============================================================
+        function updateBudget() {
+            const budget = parseFloat(document.getElementById('budgetInput').value) || 35000;
+            const total = filtered.reduce((a, d) => a + d.gravada, 0);
+            const pct = budget > 0 ? (total / budget * 100) : 0;
+            document.getElementById('execPct').textContent = pct.toFixed(1) + '%';
+            const sem = document.getElementById('semaphore');
+            if (total <= budget) { sem.className = 'semaphore green';
+                sem.textContent = '🟢 DENTRO DEL PRESUPUESTO'; } else if (total <= budget * 1.05) { sem.className =
+                    'semaphore yellow';
+                sem.textContent = '🟡 ALERTA LEVE (≤5% sobre)'; } else { sem.className = 'semaphore red';
+                sem.textContent = '🔴 SOBREPASADO (>5% sobre)'; }
+            saveAppState();
+            renderResumenGeneral();
+        }
+
+        // ============================================================
+        // 7. TAB MANAGEMENT
+        // ============================================================
+        function setTab(tab) {
+            curTab = tab;
+            document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            const targetId = (tab === 'M' || tab === 'H') ? 'tab-todos' : ('tab-' + tab);
+            const target = document.getElementById(targetId);
+            if (target) target.classList.add('active');
+            // Mostrar/ocultar la fila de presupuesto solo para pestañas de compras
+            const showBudget = (tab === 'todos' || tab === 'M' || tab === 'H');
+            document.getElementById('budgetRow').style.display = showBudget ? 'flex' : 'none';
+            // Ocultar filtros en pestañas que no lo necesiten
+            const hideFilters = (tab === 'fotos' || tab === 'manoobra' || tab === 'avance' || tab === 'distribucion');
+            document.querySelector('.filters').style.display = hideFilters ? 'none' : 'flex';
+            if (tab === 'fotos') renderFotosPorProyecto();
+            if (tab === 'manoobra') renderManoObra();
+            if (tab === 'avance') renderAvance();
+            if (tab === 'distribucion') renderDistribucion();
+            applyFilters();
+        }
+
+        // ============================================================
+        // 8. RENDER TABLE (TODOS / M / H)
+        // ============================================================
+        function renderTable() {
+            const cols = ['Factura', 'Proveedor', 'Fecha', 'Total Fac.', 'Código', 'Descripción', 'Cant', 'Und', 'P. Unit',
+                'Gravado', 'Tipo', 'Proyecto'
+            ];
+            document.getElementById('thead').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+
+            const start = (curPage - 1) * pageSize,
+                end = Math.min(start + pageSize, filtered.length);
+            const page = filtered.slice(start, end);
+
+            document.getElementById('tbody').innerHTML = page.map((d, idx) => {
+                const globalIdx = allData.indexOf(d);
+                const proyOpts = PROYECTOS.map(p => `<option value="${p}" ${p===d.proyecto?'selected':''}>${p}</option>`)
+                    .join('');
+                return `<tr data-id="${d.id}">
+                    <td><code style="font-size:10px">${d.factura}</code></td>
+                    <td>${d.proveedor}</td><td>${d.fecha}</td>
+                    <td class="money">$${(+d.total_factura).toFixed(2)}</td>
+                    <td><code style="font-size:10px">${d.codigo}</code></td>
+                    <td>${d.descripcion}</td>
+                    <td contenteditable="true" class="editable-qty" data-idx="${globalIdx}">${d.cant}</td>
+                    <td>${d.und}</td>
+                    <td contenteditable="true" class="editable-price" data-idx="${globalIdx}">${(+d.p_unit).toFixed(4)}</td>
+                    <td class="money"><b>$${(+d.gravada).toFixed(2)}</b></td>
+                    <td><span class="badge badge-${d.tipo}">${d.tipo==='M'?'Material':'Herram.'}</span></td>
+                    <td><select class="proy-select" data-idx="${globalIdx}" onchange="updateProyecto(this)">${proyOpts}</select></td>
+                </tr>`;
+            }).join('');
+
+            const tot = filtered.reduce((a, d) => a + d.gravada, 0);
+            document.getElementById('tfoot').innerHTML =
+                `<tr class="tfoot-row"><td colspan="9" style="text-align:right">TOTAL (${filtered.length} ítems)</td><td class="money">$${tot.toFixed(2)}</td><td colspan="2"></td></tr>`;
+            document.getElementById('statusBar').textContent = `Mostrando ${start+1}–${end} de ${filtered.length} registros`;
+            document.getElementById('pageInfo').textContent = `Pág ${curPage} / ${Math.ceil(filtered.length/pageSize)||1}`;
+            document.getElementById('btnPrev').disabled = curPage <= 1;
+            document.getElementById('btnNext').disabled = end >= filtered.length;
+        }
+
+        // ============================================================
+        // 8b. RENDER DISTRIBUCIÓN DE MATERIALES
+        // ============================================================
+        function renderDistribucion() {
+            const wrap = document.getElementById('distribucionWrap');
+            if (!wrap) return;
+            const s = (distSearch || '').toLowerCase();
+            const items = allData.filter(d => !s || d.descripcion.toLowerCase().includes(s) || d.codigo.toLowerCase().includes(s));
+
+            if (!items.length) {
+                wrap.innerHTML = '<div style="padding:30px; text-align:center; color:#a0aec0;">No hay materiales que coincidan con la búsqueda.</div>';
+                return;
+            }
+
+            const proyOpts = PROYECTOS.map(p => `<option value="${p}">${p}</option>`).join('');
+
+            wrap.innerHTML = items.map(d => {
+                const asignaciones = distribucion[d.id] || [];
+                const asignado = round2(asignaciones.reduce((a, c) => a + (parseFloat(c.cantidad) || 0), 0));
+                const pendiente = round2(d.cant - asignado);
+                let pendClass = 'none', pendLabel = `Sin dividir · en ${d.proyecto}`;
+                if (asignado > 0 && pendiente > 0.001) { pendClass = 'partial'; pendLabel = `Pendiente: ${pendiente} ${d.und}`; }
+                else if (asignado > 0 && pendiente <= 0.001) { pendClass = 'ok'; pendLabel = `Totalmente distribuido`; }
+
+                let chips = asignaciones.map(c => `
+                    <span class="dist-chip">${c.proyecto}: ${c.cantidad} ${d.und}
+                        <button onclick="quitarAsignacion('${d.id}','${c.proyecto}')" title="Quitar">✕</button>
+                    </span>
+                `).join('');
+                if (!asignaciones.length) {
+                    chips = `<span style="font-size:11px;color:#a0aec0;">Sin distribución manual — actualmente en <b>${d.proyecto}</b></span>`;
+                } else if (pendiente > 0.001) {
+                    chips += `<span class="dist-chip" style="background:#f7fafc;color:#a0aec0;border-style:dashed;">Sin distribuir (queda como "Sin asignar"): ${pendiente} ${d.und}</span>`;
+                }
+
+                return `
+                <div class="dist-item">
+                    <div class="dist-info">
+                        <div class="dist-desc">${d.descripcion}</div>
+                        <div class="dist-meta"><code>${d.codigo}</code> · Total: <b>${d.cant} ${d.und}</b> · $${(+d.gravada).toFixed(2)} · <span class="badge badge-${d.tipo}">${d.tipo==='M'?'Material':'Herram.'}</span></div>
+                        <span class="dist-pend ${pendClass}">${pendLabel}</span>
+                        ${asignaciones.length ? `<div><button class="dist-reset" onclick="limpiarDistribucionMaterial('${d.id}')">Restablecer distribución</button></div>` : ''}
+                    </div>
+                    <div class="dist-chips">${chips}</div>
+                    <div class="dist-form">
+                        <select id="distProy_${d.id}">${proyOpts}</select>
+                        <input type="number" id="distCant_${d.id}" min="0" step="any" placeholder="Cantidad" max="${Math.max(pendiente,0)}">
+                        <button onclick="asignarDesdeForm('${d.id}')">➕ Asignar</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function asignarDesdeForm(id) {
+            const proyecto = document.getElementById('distProy_' + id).value;
+            const cantidad = document.getElementById('distCant_' + id).value;
+            asignarDistribucion(id, proyecto, cantidad);
+        }
+
+        // ============================================================
+        // 9. RENDER POR FACTURA (sin IVA)
+        // ============================================================
+        function renderFac() {
+            const cols = ['Factura', 'Proveedor', 'Fecha', 'Total Factura', 'Subtotal Gravado', '# Materiales',
+                '# Herramientas', '# Ítems'
+            ];
+            document.getElementById('theadFac').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+            const map = {};
+            filtered.forEach(d => {
+                if (!map[d.factura]) map[d.factura] = { proveedor: d.proveedor, fecha: d.fecha, total: d.total_factura,
+                    grav: 0, mat: 0, her: 0, items: 0 };
+                map[d.factura].grav += +d.gravada;
+                map[d.factura].items++;
+                if (d.tipo === 'M') map[d.factura].mat++;
+                else map[d.factura].her++;
+            });
+            const rows = Object.entries(map).sort((a, b) => b[1].fecha.localeCompare(a[1].fecha));
+            document.getElementById('tbodyFac').innerHTML = rows.map(([k, v]) => `<tr>
+                <td><code style="font-size:10px">${k}</code></td>
+                <td>${v.proveedor}</td><td>${v.fecha}</td>
+                <td class="money">$${(+v.total).toFixed(2)}</td>
+                <td class="money"><b>$${v.grav.toFixed(2)}</b></td>
+                <td class="money">${v.mat}</td><td class="money">${v.her}</td><td class="money">${v.items}</td>
+            </tr>`).join('');
+            const gt = rows.reduce((a, [, v]) => a + v.grav, 0);
+            document.getElementById('tfootFac').innerHTML =
+                `<tr class="tfoot-row"><td colspan="4" style="text-align:right">TOTAL (${rows.length} facturas)</td><td class="money">$${gt.toFixed(2)}</td><td colspan="3"></td></tr>`;
+            document.getElementById('statusBar').textContent = `${rows.length} facturas`;
+        }
+
+        // ============================================================
+        // 10. RENDER PROYECTOS
+        // ============================================================
+        function renderProyectos() {
+            const proyMap = {};
+            filtered.forEach(d => {
+                const p = d.proyecto || 'Sin asignar';
+                if (!proyMap[p]) proyMap[p] = { items: 0, total: 0 };
+                proyMap[p].items++;
+                proyMap[p].total += +d.gravada;
+            });
+            const totalGeneral = filtered.reduce((a, d) => a + d.gravada, 0);
+            const rows = Object.entries(proyMap).sort((a, b) => b[1].total - a[1].total);
+
+            document.getElementById('tbodyProy').innerHTML = rows.map(([p, v]) => {
+                const pct = totalGeneral > 0 ? (v.total / totalGeneral * 100) : 0;
+                return `<tr class="clickable-row" onclick="openModalProyecto('${p}')">
+                    <td><span class="project-name">${p}</span></td>
+                    <td class="money">${v.items}</td>
+                    <td class="money">$${v.total.toFixed(2)}</td>
+                    <td class="money">${pct.toFixed(1)}%</td>
+                </tr>`;
+            }).join('');
+            document.getElementById('tfootProy').innerHTML =
+                `<tr class="tfoot-row"><td>TOTAL</td><td class="money">${filtered.length}</td><td class="money">$${totalGeneral.toFixed(2)}</td><td class="money">100%</td></tr>`;
+
+            const ctx = document.getElementById('proyChart').getContext('2d');
+            if (charts.proy) charts.proy.destroy();
+            const labels = rows.map(([p]) => p);
+            const values = rows.map(([, v]) => v.total);
+            const colors = ['#15603F', '#276749', '#c05621', '#8b5cf6', '#e2e8f0'];
+            charts.proy = new Chart(ctx, {
+                type: 'doughnut',
+                data: { labels, datasets: [{ data: values, backgroundColor: colors.slice(0, labels.length),
+                        borderWidth: 0 }] },
+                options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { position: 'bottom',
+                            labels: { boxWidth: 12, font: { size: 11 } } } }, cutout: '65%' }
+            });
+            document.getElementById('statusBar').textContent = `${rows.length} proyectos activos`;
+        }
+
+        // ============================================================
+        // 11. MODAL PROYECTO
+        // ============================================================
+        let modalProjectName = '';
+        let modalData = [];
+
+        function openModalProyecto(projectName) {
+            modalProjectName = projectName;
+            modalData = allData.filter(d => d.proyecto === projectName);
+            document.getElementById('modalTitle').textContent = `📁 ${projectName}`;
+            document.getElementById('modalSearch').value = '';
+            document.getElementById('modalProyecto').classList.add('active');
+            renderModalTable();
+        }
+
+        function renderModalTable() {
+            const search = document.getElementById('modalSearch').value.toLowerCase();
+            const filteredModal = modalData.filter(d =>
+                d.descripcion.toLowerCase().includes(search) ||
+                d.codigo.toLowerCase().includes(search) ||
+                d.factura.toLowerCase().includes(search)
+            );
+            const tbody = document.getElementById('modalTbody');
+            if (!filteredModal.length) {
+                tbody.innerHTML =
+                '<tr><td colspan="7" style="text-align:center; padding:20px; color:#a0aec0;">No hay ítems para este proyecto</td></tr>';
+            } else {
+                tbody.innerHTML = filteredModal.map(d => `
+                    <tr>
+                        <td><code style="font-size:10px;">${d.factura}</code></td>
+                        <td><code style="font-size:10px;">${d.codigo}</code></td>
+                        <td>${d.descripcion}</td>
+                        <td class="money">${d.cant}</td>
+                        <td>${d.und}</td>
+                        <td class="money">$${(+d.p_unit).toFixed(4)}</td>
+                        <td class="money"><b>$${(+d.gravada).toFixed(2)}</b></td>
+                    </tr>
+                `).join('');
+            }
+            const total = filteredModal.reduce((a, d) => a + d.gravada, 0);
+            document.getElementById('modalTotal').textContent = `Total: $${total.toFixed(2)} (${filteredModal.length} ítems)`;
+        }
+
+        // ============================================================
+        // 12. MODAL COMPRAS RECURRENTES
+        // ============================================================
+        function openRecurrentesModal() {
+            document.getElementById('modalRecurrentes').classList.add('active');
+            document.getElementById('modalRecurrentesSearch').value = '';
+            renderRecurrentesModal();
+        }
+
+        // ---- Eliminar factura completa ----
+        let _facturasEliminar = [];
+        function openEliminarFacturaModal() {
+            // Pide la contraseña antes de permitir eliminar
+            const intento = prompt('🔒 Ingresa la contraseña para eliminar facturas:');
+            if (intento === null) return; // canceló
+            if (intento !== PASSWORD_ELIMINAR) { alert('❌ Contraseña incorrecta. No se puede eliminar facturas.'); return; }
+            const map = {};
+            allData.forEach(d => {
+                const key = (d.factura || '') + '|||' + (d.proveedor || '');
+                if (!map[key]) map[key] = { factura: d.factura || '', proveedor: d.proveedor || '', n: 0, total: 0 };
+                map[key].n++;
+                map[key].total += (d.gravada || 0);
+            });
+            _facturasEliminar = Object.values(map).sort((a, b) =>
+                (a.proveedor + a.factura).localeCompare(b.proveedor + b.factura));
+            const sel = document.getElementById('selEliminarFactura');
+            if (!_facturasEliminar.length) {
+                sel.innerHTML = '<option value="">— No hay facturas para eliminar —</option>';
+            } else {
+                sel.innerHTML = _facturasEliminar.map((f, i) =>
+                    `<option value="${i}">${f.factura || '(sin número)'} — ${f.proveedor || 'sin proveedor'} · ${f.n} ítem(s) · $${f.total.toFixed(2)}</option>`
+                ).join('');
+            }
+            document.getElementById('modalEliminarFactura').classList.add('active');
+        }
+        function eliminarFacturaSeleccionada() {
+            const sel = document.getElementById('selEliminarFactura');
+            const idx = parseInt(sel.value, 10);
+            if (isNaN(idx) || !_facturasEliminar[idx]) { alert('Selecciona una factura válida.'); return; }
+            const f = _facturasEliminar[idx];
+            const coincide = d => (d.factura || '') === f.factura && (d.proveedor || '') === f.proveedor;
+            const afectados = allData.filter(coincide);
+            if (!afectados.length) { alert('No se encontró la factura seleccionada.'); return; }
+            if (!confirm(`¿Eliminar la factura "${f.factura || '(sin número)'}" de ${f.proveedor || 'sin proveedor'}?\n\n` +
+                `Se borrarán ${afectados.length} registro(s) de forma PERMANENTE para todos los usuarios. Esta acción no se puede deshacer.`)) return;
+            // limpiar la distribución/inventario de los materiales borrados
+            afectados.forEach(d => { if (distribucion[d.id]) delete distribucion[d.id]; });
+            allData = allData.filter(d => !coincide(d));
+            closeModal('modalEliminarFactura');
+            saveAppState();
+            saveDistribucion();
+            init();
+            alert(`✅ Factura eliminada. Registros restantes: ${allData.length}.`);
+        }
+
+        function normTexto(s) { return String(s || '').trim().toUpperCase().replace(/\s+/g, ' '); }
+
+        // Agrupa materiales que sean el mismo producto aunque la descripción tenga
+        // pequeñas variaciones, siempre que compartan CÓDIGO o DESCRIPCIÓN (normalizados).
+        function agruparRecurrentes(materiales) {
+            const n = materiales.length;
+            const parent = Array.from({ length: n }, (_, i) => i);
+            function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            function union(a, b) { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; }
+
+            const descMap = {}, codMap = {};
+            materiales.forEach((d, i) => {
+                const nd = normTexto(d.descripcion);
+                const nc = normTexto(d.codigo);
+                if (nd) { if (descMap[nd] !== undefined) union(i, descMap[nd]); else descMap[nd] = i; }
+                if (nc) { if (codMap[nc] !== undefined) union(i, codMap[nc]); else codMap[nc] = i; }
+            });
+
+            const grupos = {};
+            materiales.forEach((d, i) => {
+                const root = find(i);
+                if (!grupos[root]) grupos[root] = { items: [], totalCant: 0, totalGrav: 0, facturas: new Set(),
+                    proveedores: new Set(), descCount: {} };
+                const g = grupos[root];
+                g.items.push(d);
+                g.totalCant += d.cant;
+                g.totalGrav += d.gravada;
+                g.facturas.add(d.factura);
+                g.proveedores.add(d.proveedor);
+                g.descCount[d.descripcion] = (g.descCount[d.descripcion] || 0) + 1;
+            });
+
+            return Object.values(grupos).map(g => {
+                // Se usa como descripción representativa la más frecuente del grupo
+                const descripcion = Object.entries(g.descCount).sort((a, b) => b[1] - a[1])[0][0];
+                const codigos = [...new Set(g.items.map(x => x.codigo).filter(Boolean))];
+                return {
+                    descripcion,
+                    codigos: codigos.join(', '),
+                    veces: g.facturas.size,
+                    proveedores: [...g.proveedores].join(', '),
+                    facturas: [...g.facturas].join(', '),
+                    cantidad: round2(g.totalCant),
+                    p_unit: g.totalCant > 0 ? round2(g.totalGrav / g.totalCant) : 0,
+                    total: round2(g.totalGrav),
+                    nItems: g.items.length
+                };
+            });
+        }
+
+        function renderRecurrentesModal() {
+            const search = document.getElementById('modalRecurrentesSearch').value.toLowerCase();
+            const materiales = allData.filter(d => d.tipo === 'M');
+
+            const recurrentes = agruparRecurrentes(materiales)
+                .filter(g => g.nItems > 1 || g.veces > 1)
+                .sort((a, b) => b.total - a.total);
+
+            const filteredRec = recurrentes.filter(d =>
+                d.descripcion.toLowerCase().includes(search) || d.codigos.toLowerCase().includes(search));
+
+            const tbody = document.getElementById('recurrentesTbody');
+            if (!filteredRec.length) {
+                tbody.innerHTML =
+                    '<tr><td colspan="8" style="text-align:center; padding:20px; color:#a0aec0;">No se encontraron compras recurrentes</td></tr>';
+            } else {
+                tbody.innerHTML = filteredRec.map(d => `
+                    <tr>
+                        <td>${d.descripcion}</td>
+                        <td style="font-size:10px;"><code>${d.codigos}</code></td>
+                        <td class="money">${d.veces}</td>
+                        <td>${d.proveedores}</td>
+                        <td style="font-size:10px;">${d.facturas}</td>
+                        <td class="money">${d.cantidad}</td>
+                        <td class="money">$${d.p_unit.toFixed(4)}</td>
+                        <td class="money"><b>$${d.total.toFixed(2)}</b></td>
+                    </tr>
+                `).join('');
+            }
+            const totalRec = filteredRec.reduce((a, d) => a + d.total, 0);
+            document.getElementById('recurrentesTotal').textContent =
+                `Total gastado en compras recurrentes: $${totalRec.toFixed(2)} (${filteredRec.length} productos)`;
+        }
+
+        // ============================================================
+        // 13. CERRAR MODALES
+        // ============================================================
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        document.querySelectorAll('.modal-overlay').forEach(el => {
+            el.addEventListener('click', function(e) {
+                if (e.target === this) this.classList.remove('active');
+            });
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.modal-overlay.active').forEach(el => el.classList.remove('active'));
+            }
+        });
+
+        // ============================================================
+        // 14. RENDER CURRENT TAB
+        // ============================================================
+        function renderCurrentTab() {
+            if (curTab === 'todos' || curTab === 'M' || curTab === 'H') {
+                renderTable();
+            } else if (curTab === 'FAC') {
+                renderFac();
+            } else if (curTab === 'proyectos') {
+                renderProyectos();
+            }
+        }
+
+        // ============================================================
+        // 15. CHARTS
+        // ============================================================
+        function updateCharts() {
+            const mat = filtered.filter(d => d.tipo === 'M');
+            const her = filtered.filter(d => d.tipo === 'H');
+            const totalMat = mat.reduce((a, d) => a + d.gravada, 0);
+            const totalHer = her.reduce((a, d) => a + d.gravada, 0);
+            const total = totalMat + totalHer;
+
+            const ctx1 = document.getElementById('doughnutChart').getContext('2d');
+            if (charts.doughnut) charts.doughnut.destroy();
+            charts.doughnut = new Chart(ctx1, {
+                type: 'doughnut',
+                data: { labels: ['Materiales', 'Herramientas'], datasets: [{ data: [totalMat, totalHer],
+                        backgroundColor: ['#00a9b4', '#f39c12'], borderWidth: 0 }] },
+                options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { position: 'bottom',
+                            labels: { boxWidth: 10, font: { size: 11 } } } }, cutout: '70%' }
+            });
+
+            const sorted = [...filtered].sort((a, b) => b.gravada - a.gravada);
+            const top5 = sorted.slice(0, 5);
+            const labels = top5.map(d => d.descripcion.length > 18 ? d.descripcion.substring(0, 16) + '…' : d.descripcion);
+            const values = top5.map(d => d.gravada);
+            const ctx2 = document.getElementById('barChart').getContext('2d');
+            if (charts.bar) charts.bar.destroy();
+            charts.bar = new Chart(ctx2, {
+                type: 'bar',
+                data: { labels, datasets: [{ label: 'Total USD', data: values, backgroundColor: ['#e74c3c',
+                            '#00a9b4', '#00a9b4', '#00a9b4', '#00a9b4'
+                        ], borderRadius: 6 }] },
+                options: { indexAxis: 'y', responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } },
+                    scales: { x: { grid: { display: false }, ticks: { font: { size: 9 } } }, y: { grid: { display: false },
+                            ticks: { font: { size: 9 } } } } }
+            });
+
+            const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio'];
+            let histValues = [810, 835.5, 872.3, 901.8, 934.1, 975.2];
+            if (total > 0) histValues[5] = total;
+            const ctx3 = document.getElementById('lineChart').getContext('2d');
+            if (charts.line) charts.line.destroy();
+            charts.line = new Chart(ctx3, {
+                type: 'line',
+                data: { labels: months, datasets: [{ label: 'Total Gastado', data: histValues, borderColor: '#0E3A26',
+                        backgroundColor: 'rgba(26,44,78,0.05)', borderWidth: 3, pointBackgroundColor: '#0E3A26',
+                        pointRadius: 4, fill: true, tension: 0.2 }] },
+                options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } },
+                    scales: { y: { grid: { color: '#edf2f7' }, ticks: { callback: v => '$' + v, font: { size: 9 } } },
+                        x: { grid: { display: false }, ticks: { font: { size: 9 } } } } }
+            });
+        }
+
+        // ============================================================
+        // 16. EDICIÓN: RECALCULAR
+        // ============================================================
+        function recalcFromTable() {
+            const rows = document.querySelectorAll('#tbody tr');
+            if (!rows.length) return;
+            const newData = [];
+            rows.forEach(row => {
+                const cells = row.querySelectorAll('td');
+                if (cells.length < 12) return;
+                const id = row.dataset.id || genId();
+                const factura = cells[0].textContent.trim();
+                const proveedor = cells[1].textContent.trim();
+                const fecha = cells[2].textContent.trim();
+                const total_factura = parseFloat(cells[3].textContent.replace('$', '')) || 0;
+                const codigo = cells[4].textContent.trim();
+                const descripcion = cells[5].textContent.trim();
+                const cant = parseFloat(cells[6].textContent.trim()) || 0;
+                const und = cells[7].textContent.trim();
+                const p_unit = parseFloat(cells[8].textContent.trim()) || 0;
+                const gravada = round2(cant * p_unit);
+                const tipo = cells[10].textContent.includes('Material') ? 'M' : 'H';
+                const proyecto = cells[11].querySelector('select')?.value || 'Sin asignar';
+                newData.push({ id, factura, proveedor, fecha, total_factura, codigo, descripcion, cant, und, p_unit, gravada,
+                    tipo, proyecto });
+            });
+            allData = newData;
+            saveAppState();
+            applyFilters();
+        }
+
+        function updateProyecto(sel) {
+            const idx = parseInt(sel.dataset.idx);
+            if (allData[idx]) {
+                allData[idx].proyecto = sel.value;
+                saveAppState();
+                applyFilters();
+            }
+        }
+
+        // ============================================================
+        // 17. PAGINACIÓN
+        // ============================================================
+        function goPage(delta) {
+            curPage += delta;
+            renderCurrentTab();
+        }
+
+        // ============================================================
+        // 17b. RESPALDO Y RESTAURACIÓN COMPLETA (archivo .json)
+        // ============================================================
+        // Descarga (o comparte) un archivo .json con TODO lo que el dashboard
+        // guarda en el navegador: facturas, presupuesto, distribución por
+        // proyecto, fotos y mano de obra. Sirve como copia de seguridad fuera
+        // del navegador, por si se borra el caché, se cambia de computador o
+        // de navegador. En celular, abre directo el menú de compartir
+        // (WhatsApp, correo, Drive, etc.) para no tener que buscar el archivo.
+        async function respaldarTodo() {
+            const respaldo = {
+                _tipo: 'respaldo_dashboard_servin',
+                _version: 1,
+                _fecha: new Date().toISOString(),
+                allData: allData,
+                budget: parseFloat(document.getElementById('budgetInput').value) || 35000,
+                distribucion: distribucion,
+                fotos: getFotos(),
+                manoObra: getManoObra(),
+                tarifaHoraDefault: getTarifaDefault()
+            };
+            const json = JSON.stringify(respaldo, null, 2);
+            const fecha = new Date().toISOString().slice(0, 10);
+            const filename = `respaldo-dashboard-servin-${fecha}.json`;
+            const blob = new Blob([json], { type: 'application/json' });
+
+            // En celular: si el navegador soporta compartir archivos nativamente,
+            // se abre el menú de "Compartir" (WhatsApp, correo, Drive, etc.)
+            // Nota: se usa "text/plain" en vez de "application/json" porque varios
+            // navegadores en Android restringen qué tipos de archivo se pueden
+            // compartir, y "text/plain" sí está permitido en esa lista.
+            try {
+                const file = new File([blob], filename, { type: 'text/plain' });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: 'Respaldo Dashboard SERVIN',
+                        text: `Respaldo del dashboard – ${fecha}`
+                    });
+                    return;
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') return; // el usuario cerró el menú de compartir
+                // si falla por otra razón, sigue abajo y descarga normal
+            }
+
+            // Escritorio o navegadores sin soporte de compartir: descarga normal
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // Restaura TODO desde un archivo .json generado por "Respaldar Todo".
+        // Reemplaza lo que haya actualmente en el navegador (con confirmación previa).
+        function restaurarDesdeRespaldo(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                let respaldo;
+                try {
+                    respaldo = JSON.parse(e.target.result);
+                } catch (err) {
+                    alert('El archivo no es un respaldo válido (JSON corrupto o incorrecto).');
+                    event.target.value = '';
+                    return;
+                }
+                if (!respaldo || respaldo._tipo !== 'respaldo_dashboard_servin' || !Array.isArray(respaldo.allData)) {
+                    alert('Este archivo no parece ser un respaldo generado por "💾 Respaldar Todo".');
+                    event.target.value = '';
+                    return;
+                }
+                const fechaTxt = respaldo._fecha ? new Date(respaldo._fecha).toLocaleString() : 'desconocida';
+                const ok = confirm(
+                    `Vas a RESTAURAR el respaldo del ${fechaTxt}.\n\n` +
+                    `Esto reemplazará TODOS los datos actuales del dashboard en este navegador ` +
+                    `(facturas, presupuesto, distribución, fotos y mano de obra) por los del respaldo.\n\n` +
+                    `¿Deseas continuar?`
+                );
+                if (!ok) { event.target.value = ''; return; }
+
+                allData = respaldo.allData.map(normalizeRecord);
+                document.getElementById('budgetInput').value = parseFloat(respaldo.budget) || 35000;
+                distribucion = respaldo.distribucion || {};
+                saveDistribucion();
+                if (Array.isArray(respaldo.fotos)) saveFotos(respaldo.fotos);
+                if (Array.isArray(respaldo.manoObra)) saveManoObra(respaldo.manoObra);
+                if (respaldo.tarifaHoraDefault) tarifaHoraDefaultCache = parseFloat(respaldo.tarifaHoraDefault) || 15;
+                saveAppState();
+                init();
+                setTab('todos');
+                event.target.value = '';
+                alert('✅ Respaldo restaurado correctamente.');
+            };
+            reader.onerror = function() {
+                alert('No se pudo leer el archivo.');
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // ============================================================
+        // 18. EXPORTAR EXCEL
+        // ============================================================
+        function exportExcel() {
+            if (!filtered.length) { alert('No hay datos para exportar.'); return; }
+            const wsData = filtered.map(d => ({
+                Factura: d.factura,
+                Proveedor: d.proveedor,
+                Fecha: d.fecha,
+                'Total Factura': d.total_factura,
+                Código: d.codigo,
+                Descripción: d.descripcion,
+                Cantidad: d.cant,
+                Unidad: d.und,
+                'Precio Unitario': d.p_unit,
+                Gravado: d.gravada,
+                Tipo: d.tipo === 'M' ? 'Material' : 'Herramienta',
+                Proyecto: d.proyecto || 'Sin asignar'
+            }));
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(wsData);
+            XLSX.utils.book_append_sheet(wb, ws, 'Facturas');
+            XLSX.writeFile(wb, `facturas_export_${new Date().toISOString().slice(0,10)}.xlsx`);
+        }
+
+        // ============================================================
+        // 19. IMPRIMIR
+        // ============================================================
+        function printTable() { window.print(); }
+
+        // ============================================================
+        // 20. FOTOS POR PROYECTO
+        // ============================================================
+        function getFotos() {
+            // Ya está en memoria (cargado desde la nube al iniciar la app).
+            return fotosCache;
+        }
+
+        // Compara contra lo que ya había y solo sube/borra la diferencia en la nube,
+        // para no reescribir todas las fotos cada vez (serían muy pesadas juntas).
+        async function saveFotos(nuevasFotos) {
+            const idsAntes = new Set(fotosCache.map(f => f.id));
+            const idsAhora = new Set(nuevasFotos.map(f => f.id));
+            const agregadas = nuevasFotos.filter(f => !idsAntes.has(f.id));
+            const eliminadas = fotosCache.filter(f => !idsAhora.has(f.id));
+
+            fotosCache = nuevasFotos;
+
+            if (!db) return;
+            try {
+                const batch = db.batch();
+                agregadas.forEach(f => {
+                    batch.set(fotosColRef().doc(String(f.id)), {
+                        nombre: f.nombre, proyecto: f.proyecto, data: f.data, creadoEn: new Date().toISOString()
+                    });
+                });
+                eliminadas.forEach(f => batch.delete(fotosColRef().doc(String(f.id))));
+                await batch.commit();
+            } catch (err) {
+                console.error('Error guardando fotos en la nube:', err);
+                alert('No se pudo guardar la foto en la nube. Revisa tu conexión a internet e inténtalo de nuevo.');
+            }
+        }
+
+        // Reduce el tamaño de la imagen (máx. 1280px de lado) y la comprime como
+        // JPEG antes de guardarla, para que quepa dentro del límite de tamaño de
+        // un documento en la base de datos (1 MB) y no pese tanto para todos.
+        function comprimirImagen(file, maxDim = 1280, calidad = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.width, h = img.height;
+                        if (w > maxDim || h > maxDim) {
+                            if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+                            else { w = Math.round(w * maxDim / h); h = maxDim; }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', calidad));
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function subirFotos(proyecto, event) {
+            const files = event.target.files;
+            if (!files.length) return;
+            const fotos = getFotos().slice();
+            for (const f of files) {
+                try {
+                    const dataUrl = await comprimirImagen(f);
+                    fotos.push({
+                        id: Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+                        nombre: f.name,
+                        proyecto: proyecto,
+                        data: dataUrl
+                    });
+                } catch (err) {
+                    console.error('Error procesando la imagen', f.name, err);
+                }
+            }
+            await saveFotos(fotos);
+            renderFotosPorProyecto();
+            event.target.value = '';
+        }
+
+        function borrarFoto(id) {
+            if (!confirm('¿Eliminar esta foto?')) return;
+            let fotos = getFotos().filter(f => f.id !== id);
+            saveFotos(fotos);
+            renderFotosPorProyecto();
+        }
+
+        function borrarTodasFotosProyecto(proyecto) {
+            if (!confirm(`¿Eliminar todas las fotos del proyecto ${proyecto}?`)) return;
+            let fotos = getFotos().filter(f => f.proyecto !== proyecto);
+            saveFotos(fotos);
+            renderFotosPorProyecto();
+        }
+
+        function renderFotosPorProyecto() {
+            const container = document.getElementById('fotosPorProyecto');
+            const fotos = getFotos();
+            // Se muestran todas las bodegas (y el cajón "Sin asignar") para poder subir fotos a cada una.
+            const proyectosMostrar = PROYECTOS;
+
+            container.innerHTML = proyectosMostrar.map((proy, idx) => {
+                const inputId = 'fotoInput_' + idx; // id válido (los nombres con espacio no sirven como id)
+                const proyJs = proy.replace(/'/g, "\\'");
+                const fotosProy = fotos.filter(f => f.proyecto === proy);
+                const grid = fotosProy.map(f => `
+                    <div class="photo-item">
+                        <img src="${f.data}" alt="${f.nombre}">
+                        <button class="delete-photo" onclick="borrarFoto('${f.id}')">✕</button>
+                    </div>
+                `).join('');
+
+                return `
+                    <div class="proyecto-fotos">
+                        <h4>
+                            ${proy}
+                            <span class="badge-fotos">${fotosProy.length} fotos</span>
+                        </h4>
+                        <div class="photo-upload-area">
+                            <label class="file-label" for="${inputId}">📤 Subir fotos a ${proy}</label>
+                            <input type="file" id="${inputId}" accept="image/*" multiple onchange="subirFotos('${proyJs}', event)">
+                            <button class="btn btn-danger" onclick="borrarTodasFotosProyecto('${proyJs}')">🗑 Eliminar todas</button>
+                        </div>
+                        <div class="photo-grid">
+                            ${grid || '<div style="padding:20px; color:#a0aec0; text-align:center; grid-column:1/-1;">No hay fotos para este proyecto.</div>'}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ============================================================
+        // 21. MANO DE OBRA
+        // ============================================================
+        function getManoObra() {
+            // Ya está en memoria (cargado desde la nube al iniciar la app).
+            return manoObraCache;
+        }
+
+        function saveManoObra(data) {
+            manoObraCache = data;
+            sincronizarManoObraNube(data);
+        }
+
+        function getTarifaDefault() {
+            return (tarifaHoraDefaultCache && tarifaHoraDefaultCache > 0) ? tarifaHoraDefaultCache : 15;
+        }
+
+        function guardarTarifaDefault() {
+            const v = parseFloat(document.getElementById('moTarifaDefault').value) || 15;
+            tarifaHoraDefaultCache = v;
+            document.getElementById('moCosto').value = v;
+            guardarConfigNube();
+        }
+
+        function agregarManoObra() {
+            const fecha = document.getElementById('moFecha').value;
+            const horas = parseFloat(document.getElementById('moHoras').value) || 0;
+            const costo = parseFloat(document.getElementById('moCosto').value) || 0;
+            const desc = document.getElementById('moDesc').value.trim() || 'Sin descripción';
+            if (!fecha || horas <= 0 || costo <= 0) {
+                alert('Completa todos los campos correctamente (fecha, horas > 0, costo > 0).');
+                return;
+            }
+            const registros = getManoObra();
+            registros.push({ fecha, horas, costo, desc, id: Date.now() + '_' + Math.random().toString(36).substr(2, 6) });
+            saveManoObra(registros);
+            document.getElementById('moDesc').value = '';
+            renderManoObra();
+            updateKPIs(); // Actualizar KPI de mano de obra
+        }
+
+        function eliminarManoObra(id) {
+            if (!confirm('¿Eliminar este registro?')) return;
+            let registros = getManoObra().filter(r => r.id !== id);
+            saveManoObra(registros);
+            renderManoObra();
+            updateKPIs(); // Actualizar KPI de mano de obra
+        }
+
+        function editarManoObra(id) {
+            moEditId = id;
+            renderManoObra();
+        }
+
+        function cancelarEdicionManoObra() {
+            moEditId = null;
+            renderManoObra();
+        }
+
+        function guardarEdicionManoObra(id) {
+            const fecha = document.getElementById('moEditFecha_' + id).value;
+            const horas = parseFloat(document.getElementById('moEditHoras_' + id).value) || 0;
+            const costo = parseFloat(document.getElementById('moEditCosto_' + id).value) || 0;
+            const desc = document.getElementById('moEditDesc_' + id).value.trim() || 'Sin descripción';
+            if (!fecha || horas <= 0 || costo <= 0) {
+                alert('Completa todos los campos correctamente (fecha, horas > 0, costo por hora > 0).');
+                return;
+            }
+            const registros = getManoObra();
+            const idx = registros.findIndex(r => r.id === id);
+            if (idx === -1) return;
+            registros[idx] = { ...registros[idx], fecha, horas, costo, desc };
+            saveManoObra(registros);
+            moEditId = null;
+            renderManoObra();
+            updateKPIs();
+        }
+
+        function renderManoObra() {
+            const tarifaInput = document.getElementById('moTarifaDefault');
+            if (tarifaInput && document.activeElement !== tarifaInput) tarifaInput.value = getTarifaDefault();
+            const costoInput = document.getElementById('moCosto');
+            if (costoInput && document.activeElement !== costoInput && moEditId === null) costoInput.value = getTarifaDefault();
+            const tbody = document.getElementById('moTbody');
+            const registros = getManoObra();
+            if (!registros.length) {
+                tbody.innerHTML =
+                    '<tr><td colspan="6" style="text-align:center; padding:20px; color:#a0aec0;">No hay registros de mano de obra.</td></tr>';
+            } else {
+                tbody.innerHTML = registros.slice().reverse().map(r => {
+                    if (r.id === moEditId) {
+                        return `<tr style="background:#fffbea;">
+                            <td><input type="date" id="moEditFecha_${r.id}" value="${r.fecha}" style="width:130px;"></td>
+                            <td><input type="number" id="moEditHoras_${r.id}" value="${r.horas}" step="0.5" min="0" style="width:70px;"></td>
+                            <td><input type="number" id="moEditCosto_${r.id}" value="${r.costo}" step="0.5" min="0" style="width:80px;"></td>
+                            <td class="money">—</td>
+                            <td><input type="text" id="moEditDesc_${r.id}" value="${r.desc}" style="width:100%;"></td>
+                            <td style="white-space:nowrap;">
+                                <button class="btn btn-green" style="padding:4px 8px; font-size:11px;" onclick="guardarEdicionManoObra('${r.id}')">💾</button>
+                                <button class="btn btn-gray" style="padding:4px 8px; font-size:11px;" onclick="cancelarEdicionManoObra()">✖</button>
+                            </td>
+                        </tr>`;
+                    }
+                    const total = r.horas * r.costo;
+                    return `<tr>
+                        <td>${r.fecha}</td>
+                        <td class="money">${r.horas}</td>
+                        <td class="money">$${r.costo.toFixed(2)}</td>
+                        <td class="money"><b>$${total.toFixed(2)}</b></td>
+                        <td>${r.desc}</td>
+                        <td style="white-space:nowrap;">
+                            <button class="btn btn-gray" style="padding:4px 8px; font-size:11px;" onclick="editarManoObra('${r.id}')" title="Editar costo/hora">✏️</button>
+                            <button class="btn btn-danger" onclick="eliminarManoObra('${r.id}')">✕</button>
+                        </td>
+                    </tr>`;
+                }).join('');
+            }
+            const totalHoras = registros.reduce((a, r) => a + r.horas, 0);
+            const totalCosto = registros.reduce((a, r) => a + (r.horas * r.costo), 0);
+            document.getElementById('moTotalHoras').textContent = totalHoras.toFixed(1);
+            document.getElementById('moTotalCosto').textContent = totalCosto.toFixed(2);
+            document.getElementById('moTotalJornadas').textContent = registros.length;
+            renderResumenGeneral();
+        }
+
+        // ============================================================
+        // 22. AVANCE PROYECTO
+        // ============================================================
+        function renderAvance() {
+            const budget = parseFloat(document.getElementById('budgetInput').value) || 35000;
+            // Se usan TODOS los proyectos (incluyendo "Sin asignar", el cajón de lo no distribuido).
+            const targetProjects = PROYECTOS;
+            const totals = {};
+            targetProjects.forEach(p => totals[p] = 0);
+
+            // Los totales se calculan a partir de la distribución de materiales:
+            // si un material fue repartido manualmente entre proyectos en la pestaña
+            // "Distribución", cada proyecto recibe su parte proporcional del gravado.
+            allData.forEach(d => {
+                const asignaciones = getAsignaciones(d);
+                asignaciones.forEach(a => {
+                    const proy = targetProjects.includes(a.proyecto) ? a.proyecto : 'Sin asignar';
+                    const gravadaParte = (d.cant > 0) ? gravadaPorCantidad(d, a.cantidad) : d.gravada;
+                    totals[proy] = (totals[proy] || 0) + gravadaParte;
+                });
+            });
+
+            const totalSpent = Object.values(totals).reduce((a, b) => a + b, 0);
+            const remaining = Math.max(0, budget - totalSpent);
+            const overallPct = budget > 0 ? (totalSpent / budget) * 100 : 0;
+
+            // KPI
+            document.getElementById('avanceTotalPresupuesto').textContent = `$${budget.toFixed(2)}`;
+            document.getElementById('avanceTotalGastado').textContent = `$${totalSpent.toFixed(2)}`;
+            document.getElementById('avanceRestante').textContent = `$${remaining.toFixed(2)}`;
+            document.getElementById('avancePorcentaje').textContent = `${overallPct.toFixed(1)}%`;
+
+            // Tabla
+            const tbody = document.getElementById('avanceTbody');
+            const colors = ['#15603F', '#276749', '#c05621', '#8b5cf6', '#00a9b4', '#d69e2e', '#a0aec0'];
+            tbody.innerHTML = targetProjects.map((p, idx) => {
+                const spent = totals[p] || 0;
+                const pct = budget > 0 ? (spent / budget) * 100 : 0;
+                const barColor = pct > 100 ? '#e53e3e' : colors[idx % colors.length];
+                return `<tr>
+                    <td><strong>${p}</strong></td>
+                    <td class="money">$${spent.toFixed(2)}</td>
+                    <td class="money">${pct.toFixed(1)}%</td>
+                    <td>
+                        <div class="progress-bar-bg">
+                            <div class="progress-bar-fill" style="width:${Math.min(pct, 100)}%; background:${barColor};"></div>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+
+            // Gráfico
+            const ctx = document.getElementById('avanceChart').getContext('2d');
+            if (charts.avance) charts.avance.destroy();
+            const labels = targetProjects;
+            const values = targetProjects.map(p => totals[p] || 0);
+            const chartColors = ['#15603F', '#276749', '#c05621', '#8b5cf6', '#00a9b4', '#d69e2e', '#a0aec0'];
+
+            charts.avance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{ data: values, backgroundColor: chartColors, borderWidth: 0 }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    let value = context.raw || 0;
+                                    let total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    let pct = total > 0 ? (value / total * 100) : 0;
+                                    return `${label}: $${value.toFixed(2)} (${pct.toFixed(1)}%)`;
+                                }
+                            }
+                        }
+                    },
+                    cutout: '65%'
+                }
+            });
+        }
+
+        // ============================================================
+        // 22b. MOSTRAR / OCULTAR TARJETAS DE RESUMEN
+        // ============================================================
+        const RESUMEN_PREF_KEY = 'servin_resumen_oculto';
+
+        // Aplica visualmente el estado (oculto = true -> tarjetas escondidas)
+        function aplicarEstadoResumen(oculto) {
+            const cards = document.getElementById('kpiCards');
+            const btn = document.getElementById('toggleResumenBtn');
+            if (!cards || !btn) return;
+            if (oculto) {
+                cards.style.display = 'none';
+                btn.textContent = '🔽 Mostrar más datos';
+            } else {
+                cards.style.display = '';                 // vuelve al grid definido en el CSS
+                btn.textContent = '🔼 Ocultar información';
+            }
+        }
+
+        // Cambia el estado y lo recuerda en este navegador para la próxima vez
+        function toggleResumenCards() {
+            const cards = document.getElementById('kpiCards');
+            const nuevoOculto = cards.style.display !== 'none'; // si estaba visible, ahora se oculta
+            aplicarEstadoResumen(nuevoOculto);
+            try { localStorage.setItem(RESUMEN_PREF_KEY, nuevoOculto ? '1' : '0'); } catch (e) {}
+        }
+
+        // Restaura el último estado guardado al abrir la app
+        function restaurarEstadoResumen() {
+            let oculto = false;
+            try { oculto = localStorage.getItem(RESUMEN_PREF_KEY) === '1'; } catch (e) {}
+            aplicarEstadoResumen(oculto);
+        }
+
+        // ============================================================
+        // 23. INICIO
+        // ============================================================
+        window.onload = async function() {
+            restaurarEstadoResumen(); // preferencia visual: se aplica ya, sin esperar la nube
+            await initFirebase();
+            fotosCache = await cargarFotosNube();
+            if (!(await loadSavedData())) loadBuiltin(false);
+            if (parseFloat(document.getElementById('budgetInput').value) === 0) {
+                document.getElementById('budgetInput').value = 35000;
+            }
+            updateBudget();
+            renderFotosPorProyecto();
+            renderManoObra();
+            renderDistribucion();
+            renderAvance();
+            restaurarEstadoResumen(); // re-aplica por si algún render intermedio la reinició
+            setTab('todos');
+        };
+
+        // Registro del Service Worker para que la app funcione instalada y sin internet
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').catch(err => console.log('SW error:', err));
+            });
+        }
+    </script>
+</body>
+</html>
