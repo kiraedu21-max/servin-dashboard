@@ -1340,6 +1340,9 @@
                     <div style="flex:1 1 120px;"><label style="font-size:11px;font-weight:600;color:#4a5568;">FECHA</label>
                         <input type="text" id="ocrFecha" placeholder="dd/mm/aaaa" style="width:100%;padding:8px 10px;border:1px solid #cbd5e0;border-radius:8px;font-size:13px;"></div>
                 </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#2d3748; margin-bottom:14px; font-weight:600;">
+                    <input type="checkbox" id="ocrPercepcion" style="width:16px;height:16px;"> Esta factura tiene <b>percepción del 1%</b> (retención) — se sumará al total a pagar.
+                </label>
                 <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px;">
                     <table style="font-size:12px;">
                         <thead>
@@ -1626,7 +1629,8 @@
                 p_unit: parseFloat(d.p_unit) || 0,
                 gravada: round2(parseFloat(d.gravada) || 0),
                 tipo: d.tipo === 'H' ? 'H' : 'M',
-                proyecto: PROYECTOS.includes(d.proyecto) ? d.proyecto : 'Sin asignar'
+                proyecto: PROYECTOS.includes(d.proyecto) ? d.proyecto : 'Sin asignar',
+                percepcion: d.percepcion === true || d.percepcion === 'true'
             };
         }
 
@@ -2117,14 +2121,14 @@
             if (prov === 'vidri') { meta = metaVidri(fullText); items = parseVidri(lineas); }
             else if (prov === 'lemus') { meta = metaLemus(fullText); items = parseLemus(lineas); }
             else if (prov === 'freund') { meta = metaFreund(fullText); items = parseFreund(lineas); }
-            return { ...meta, items, declarado: extraerGravadoDeclarado(fullText, prov), rawText: fullText };
+            return { ...meta, items, declarado: extraerGravadoDeclarado(fullText, prov), percepcion: extraerPercepcion(fullText) > 0.001, rawText: fullText };
         }
 
         // Analiza texto OCR (foto) y devuelve datos para la vista previa
         function analizarDesdeOCR(texto) {
             const meta = ocrExtraerMeta(texto);
             const prov = detectarProveedorPDF(texto);
-            return { ...meta, total: 0, items: ocrParsearItems(texto), declarado: extraerGravadoDeclarado(texto, prov), rawText: texto };
+            return { ...meta, total: 0, items: ocrParsearItems(texto), declarado: extraerGravadoDeclarado(texto, prov), percepcion: extraerPercepcion(texto) > 0.001, rawText: texto };
         }
 
         // Extrae el total GRAVADO declarado en la factura (para comparar con la suma de renglones)
@@ -2135,6 +2139,14 @@
             else if (prov === 'freund') m = text.match(/Suma total de operaciones:\s*([\d,]+\.\d+)/i);
             if (!m) m = text.match(/Suma total de operaciones[:\s]*\$?([\d,]+\.\d+)/i) || text.match(/SUMA DE VENTAS[^\n]*?([\d,]+\.\d{2})(?!\d)/i);
             return m ? pfNum(m[1]) : null;
+        }
+
+        // Detecta si la factura trae PERCEPCIÓN del 1% (retención a favor del fisco)
+        function extraerPercepcion(text) {
+            const m = text.match(/PERCEPCION\s*\(1%\)\s+([\d,]+\.\d+)/i)
+                || text.match(/IVA Percepci[oó]n\s*1%[:\s]*\$?([\d,]+\.\d+)/i)
+                || text.match(/IVA Percibido:\s*\$?([\d,]+\.\d+)/i);
+            return m ? pfNum(m[1]) : 0;
         }
 
         async function pdfPrimeraPaginaACanvas(arrayBuffer) {
@@ -2198,6 +2210,7 @@
             document.getElementById('ocrProveedor').value = datos.proveedor || '';
             document.getElementById('ocrFactura').value = datos.factura || '';
             document.getElementById('ocrFecha').value = datos.fecha || '';
+            document.getElementById('ocrPercepcion').checked = !!datos.percepcion;
             document.getElementById('ocrRawText').value = datos.rawText || '';
             document.getElementById('ocrRawWrap').style.display = 'none';
             const tb = document.getElementById('ocrTbody');
@@ -2255,6 +2268,7 @@
             const proveedor = document.getElementById('ocrProveedor').value.trim();
             const factura = document.getElementById('ocrFactura').value.trim();
             const fecha = document.getElementById('ocrFecha').value.trim();
+            const tienePercepcion = document.getElementById('ocrPercepcion').checked;
             const filas = Array.from(document.querySelectorAll('#ocrTbody tr'));
             const recs = [];
             filas.forEach(tr => {
@@ -2267,7 +2281,8 @@
                     factura, proveedor, fecha, total_factura: _revTotalFactura || 0,
                     codigo: tr.querySelector('.ocr-cod').value.trim(),
                     descripcion: desc, cant, und: 'Unidad', p_unit,
-                    gravada, tipo: tr.querySelector('.ocr-tipo').value, proyecto: 'Sin asignar'
+                    gravada, tipo: tr.querySelector('.ocr-tipo').value, proyecto: 'Sin asignar',
+                    percepcion: tienePercepcion
                 });
             });
             if (!recs.length) { alert('Agrega al menos un producto con descripción o monto.'); return; }
@@ -2384,6 +2399,23 @@
 
             const colorBarra = claseSem === 'rojo' ? '#e53e3e' : (claseSem === 'amarillo' ? '#d69e2e' : '#48bb78');
 
+            // Percepción (1%): solo la de las facturas marcadas con percepción
+            const totalPercepcion = allData.reduce((a, d) => a + (d.percepcion ? d.gravada * 0.01 : 0), 0);
+            const facturasPerc = [...new Set(allData.filter(d => d.percepcion).map(d => d.factura))].filter(Boolean);
+            const bloquePerc = totalPercepcion > 0.001 ? `
+                <div class="rg-item iva-info">
+                    <div class="rg-val">$${totalPercepcion.toFixed(2)}</div>
+                    <div class="rg-lbl">Percepción (1%)</div>
+                </div>
+                <div class="rg-item iva-info">
+                    <div class="rg-val">$${(totalFacturas * 1.13 + totalPercepcion).toFixed(2)}</div>
+                    <div class="rg-lbl">Total con IVA + Percepción</div>
+                </div>` : '';
+            const notaPerc = facturasPerc.length ? `
+                <div style="flex-basis:100%; background:rgba(255,255,255,0.18); border-radius:8px; padding:8px 14px; font-size:12px; margin-top:6px;">
+                    🧾 <b>Facturas con percepción (1%):</b> ${facturasPerc.join(', ')} — tómalas en cuenta al pagar (llevan un 1% extra sobre el gravado).
+                </div>` : '';
+
             cont.innerHTML = `
                 <div class="rg-titulo">💼 Resumen General del Proyecto</div>
                 <div class="rg-item">
@@ -2398,6 +2430,7 @@
                     <div class="rg-val">$${(totalFacturas * 1.13).toFixed(2)}</div>
                     <div class="rg-lbl">Total Facturas con IVA</div>
                 </div>
+                ${bloquePerc}
                 <div class="rg-separador">+</div>
                 <div class="rg-item">
                     <div class="rg-val">$${totalManoObra.toFixed(2)}</div>
@@ -2424,6 +2457,7 @@
                 <div class="rg-barra-bg">
                     <div class="rg-barra-fill" style="width:${Math.min(pct, 100)}%; background:${colorBarra};"></div>
                 </div>
+                ${notaPerc}
             `;
         }
 
@@ -2601,14 +2635,15 @@
         function renderFac() {
             document.getElementById('theadFac').innerHTML =
                 '<tr><th>Factura</th><th>Proveedor</th><th>Fecha</th><th>Total Factura</th>' +
-                '<th>Subtotal Gravado</th><th class="iva-info">IVA (13%)</th>' +
+                '<th>Subtotal Gravado</th><th class="iva-info">IVA (13%)</th><th class="iva-info">Percepción</th>' +
                 '<th># Materiales</th><th># Herramientas</th><th># Ítems</th></tr>';
             const map = {};
             filtered.forEach(d => {
                 if (!map[d.factura]) map[d.factura] = { proveedor: d.proveedor, fecha: d.fecha, total: d.total_factura,
-                    grav: 0, mat: 0, her: 0, items: 0 };
+                    grav: 0, mat: 0, her: 0, items: 0, perc: false };
                 map[d.factura].grav += +d.gravada;
                 map[d.factura].items++;
+                if (d.percepcion) map[d.factura].perc = true;
                 if (d.tipo === 'M') map[d.factura].mat++;
                 else map[d.factura].her++;
             });
@@ -2619,11 +2654,13 @@
                 <td class="money">$${(+v.total).toFixed(2)}</td>
                 <td class="money"><b>$${v.grav.toFixed(2)}</b></td>
                 <td class="money iva-info">$${(v.grav * 0.13).toFixed(2)}</td>
+                <td class="money iva-info">${v.perc ? '$' + (v.grav * 0.01).toFixed(2) : '—'}</td>
                 <td class="money">${v.mat}</td><td class="money">${v.her}</td><td class="money">${v.items}</td>
             </tr>`).join('');
             const gt = rows.reduce((a, [, v]) => a + v.grav, 0);
+            const pt = rows.reduce((a, [, v]) => a + (v.perc ? v.grav * 0.01 : 0), 0);
             document.getElementById('tfootFac').innerHTML =
-                `<tr class="tfoot-row"><td colspan="4" style="text-align:right">TOTAL (${rows.length} facturas)</td><td class="money">$${gt.toFixed(2)}</td><td class="money iva-info">$${(gt * 0.13).toFixed(2)}</td><td colspan="3"></td></tr>`;
+                `<tr class="tfoot-row"><td colspan="4" style="text-align:right">TOTAL (${rows.length} facturas)</td><td class="money">$${gt.toFixed(2)}</td><td class="money iva-info">$${(gt * 0.13).toFixed(2)}</td><td class="money iva-info">$${pt.toFixed(2)}</td><td colspan="3"></td></tr>`;
             document.getElementById('statusBar').textContent = `${rows.length} facturas`;
         }
 
