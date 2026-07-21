@@ -1319,17 +1319,19 @@
         </div>
     </div>
 
-    <!-- MODAL: Revisar factura escaneada (OCR) -->
+    <!-- MODAL: Revisar factura antes de agregar (PDF o foto) -->
     <div class="modal-overlay" id="modalOCR">
         <div class="modal-box" style="width:1000px;">
             <div class="modal-header" style="background:#0d9488;">
-                <h2>📸 Revisar factura escaneada</h2>
+                <h2 id="ocrTitulo">🧾 Revisar factura antes de agregar</h2>
                 <button class="close-btn" onclick="cerrarOCR()">✕</button>
             </div>
             <div class="modal-body">
-                <div style="background:#fffbeb; border:1px solid #f6ad55; border-radius:10px; padding:10px 14px; font-size:12px; color:#9c4318; margin-bottom:14px;">
-                    ⚠️ El lector de fotos (OCR) puede equivocarse, sobre todo en los <b>números</b>. Revisa y corrige cada dato antes de agregarlo. <span id="ocrArchivoNombre" style="color:#718096;"></span>
+                <div id="ocrAviso" style="background:#fffbeb; border:1px solid #f6ad55; border-radius:10px; padding:10px 14px; font-size:12px; color:#9c4318; margin-bottom:14px;">
+                    Revisa que estén todos los renglones y que los datos sean correctos antes de agregar. <span id="ocrArchivoNombre" style="color:#718096;"></span>
                 </div>
+                <!-- Indicador de completitud: compara suma de renglones vs total de la factura -->
+                <div id="ocrConciliacion" style="display:none; border-radius:10px; padding:10px 14px; font-size:13px; font-weight:600; margin-bottom:14px;"></div>
                 <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
                     <div style="flex:1 1 200px;"><label style="font-size:11px;font-weight:600;color:#4a5568;">PROVEEDOR</label>
                         <input type="text" id="ocrProveedor" style="width:100%;padding:8px 10px;border:1px solid #cbd5e0;border-radius:8px;font-size:13px;"></div>
@@ -1841,7 +1843,7 @@
         }
 
         // ---- Parser Almacenes Vidri ----
-        const RE_VIDRI = /^(\d+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+?)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)$/;
+        const RE_VIDRI = /^(\d+)\s+(\S+)\s+([\d,]+)\s+(\S+)\s+(.+?)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)$/;
         function parseVidri(lineas) {
             const items = []; let activo = true;
             for (const ln of lineas) {
@@ -1849,7 +1851,7 @@
                 if (/Detalles/.test(t) || /Total en letras/i.test(t) || /Suma Total/i.test(t)) activo = false;
                 if (!activo) continue;
                 const m = t.match(RE_VIDRI);
-                if (m) items.push({ codigo: m[2], cant: parseInt(m[3]), und: m[4], descripcion: m[5].trim(),
+                if (m) items.push({ codigo: m[2], cant: pfNum(m[3]), und: m[4], descripcion: m[5].trim(),
                     p_unit: pfNum(m[6]), gravada: pfNum(m[10]) });
                 else if (items.length && t && !/^\d/.test(t)) items[items.length - 1].descripcion += ' ' + t;
             }
@@ -1874,9 +1876,13 @@
                 if (/Total del Descuento/i.test(t) || /^Recibido/i.test(t) || /SUMAS/.test(t)) activo = false;
                 if (!activo) continue;
                 const m = t.match(RE_LEMUS);
-                if (m && /^\d+\.\d+$/.test(m[1])) items.push({ codigo: m[2], cant: pfNum(m[1]), und: 'Unidad',
-                    descripcion: m[3].trim(), p_unit: pfNum(m[4]), gravada: pfNum(m[5]) });
-                else if (items.length && t && !/^\d/.test(t)) items[items.length - 1].descripcion += ' ' + t;
+                if (m && /^[\d,]+\.\d+$/.test(m[1])) {
+                    items.push({ codigo: m[2], cant: pfNum(m[1]), und: 'Unidad',
+                        descripcion: m[3].trim(), p_unit: pfNum(m[4]), gravada: pfNum(m[5]) });
+                } else if (items.length && t && /[A-Za-zÁÉÍÓÚÑ]/.test(t) &&
+                    !/^(Recibido|Transf|Peso|Cambio|SUMAS|SUB|VENTAS|PERCEP|IVA|Total|Cond|Observ)/i.test(t)) {
+                    items[items.length - 1].descripcion += ' ' + t;
+                }
             }
             items.forEach(it => it.tipo = clasificarTipo(it.descripcion));
             return items;
@@ -1902,7 +1908,7 @@
                 const money = ws.filter(w => w.x > 385 && esNum(w.text));
                 if (/^\d+$/.test(first.text) && first.x < 42 && money.length >= 4 && first.y < sumasY) {
                     const cod = (ws.find(w => w.x >= 42 && w.x < 90) || {}).text || '';
-                    const cw = ws.filter(w => w.x >= 175 && w.x < 200 && /^\d+(\.\d+)?$/.test(w.text));
+                    const cw = ws.filter(w => w.x >= 175 && w.x < 200 && /^[\d,]+(\.\d+)?$/.test(w.text));
                     const unidad = (ws.find(w => w.x >= 90 && w.x < 135) || {}).text || 'Unidad';
                     anchors.push({ y: first.y, codigo: cod, cant: cw.length ? pfNum(cw[0].text) : 1, und: unidad,
                         p_unit: pfNum(money[0].text), gravada: pfNum(money[money.length - 1].text),
@@ -2009,30 +2015,20 @@
             if (label) label.textContent = '⏳ Procesando…';
             const IMG = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 
-            // Separar archivos automáticos (Excel/CSV/PDF-digital) de los que necesitan OCR (foto/escaneo)
-            const autoFiles = [], ocrFiles = [];
+            // Excel/CSV se integran directo; las facturas (PDF o foto) pasan por VISTA PREVIA
+            const autoFiles = [], revisarFiles = [];
             for (const file of files) {
                 const ext = (file.name.split('.').pop() || '').toLowerCase();
-                if (IMG.includes(ext)) { ocrFiles.push(file); continue; }
-                if (ext === 'pdf') {
-                    let tieneTexto = false;
-                    try {
-                        const buf = await file.arrayBuffer();
-                        const pal = await pdfExtraerPalabras(buf);
-                        tieneTexto = pal.map(p => p.text).join('').trim().length > 20;
-                    } catch (_) { tieneTexto = true; } // si falla el peek, se intenta como digital
-                    (tieneTexto ? autoFiles : ocrFiles).push(file);
-                } else {
-                    autoFiles.push(file);
-                }
+                if (ext === 'pdf' || IMG.includes(ext)) revisarFiles.push(file);
+                else autoFiles.push(file);
             }
 
-            // 1) Procesar los automáticos (con anti-duplicados)
+            // 1) Procesar los automáticos (Excel/CSV) con anti-duplicados
             if (autoFiles.length) await procesarAuto(autoFiles);
             if (label) label.textContent = txtOrig;
 
-            // 2) Procesar los de OCR uno por uno con ventana de revisión
-            if (ocrFiles.length) iniciarColaOCR(ocrFiles);
+            // 2) Procesar las facturas una por una con vista previa
+            if (revisarFiles.length) iniciarColaRevision(revisarFiles);
         }
 
         async function procesarAuto(files) {
@@ -2069,37 +2065,76 @@
         }
 
         // ============================================================
-        // 3c. OCR: leer facturas en FOTO / ESCANEADAS (con revisión manual)
+        // 3c. VISTA PREVIA de facturas (PDF y foto) antes de agregar
         // ============================================================
-        let _ocrCola = [];       // archivos pendientes de revisar
-        let _ocrActual = null;   // { file }
+        let _revCola = [];        // facturas pendientes de revisar
+        let _revDeclarado = null; // total gravado declarado en la factura (para conciliar)
+        let _revTotalFactura = 0; // total a pagar declarado (con IVA)
 
-        function iniciarColaOCR(files) {
-            _ocrCola = files.slice();
-            procesarSiguienteOCR();
+        function iniciarColaRevision(files) {
+            _revCola = files.slice();
+            procesarSiguienteRevision();
         }
-        async function procesarSiguienteOCR() {
-            if (!_ocrCola.length) return;
-            const file = _ocrCola.shift();
-            _ocrActual = { file };
-            if (!window.Tesseract) { alert('No se pudo cargar el lector de fotos (OCR). Revisa tu conexión a internet e inténtalo de nuevo.'); return; }
+        async function procesarSiguienteRevision() {
+            if (!_revCola.length) return;
+            const file = _revCola.shift();
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
             const label = document.querySelector('label[for="fileInput"]');
             const txtOrig = label ? label.textContent : '';
-            if (label) label.textContent = '🔎 Leyendo foto…';
+            if (label) label.textContent = '🔎 Analizando factura…';
             try {
-                // obtener una imagen: si es PDF escaneado, se rasteriza la 1ª página
-                let imagen = file;
-                const ext = (file.name.split('.').pop() || '').toLowerCase();
-                if (ext === 'pdf') imagen = await pdfPrimeraPaginaACanvas(await file.arrayBuffer());
-                const { data } = await Tesseract.recognize(imagen, 'spa', {});
-                const texto = data.text || '';
-                abrirRevisionOCR(file.name, texto);
+                let datos = null, esFoto = false;
+                if (ext === 'pdf') {
+                    datos = await analizarFacturaPDF(file); // null si es PDF escaneado (sin texto)
+                }
+                if (!datos) {
+                    // Foto o PDF escaneado -> OCR
+                    if (!window.Tesseract) throw new Error('no se pudo cargar el lector de fotos (OCR). Revisa tu conexión a internet.');
+                    let imagen = file;
+                    if (ext === 'pdf') imagen = await pdfPrimeraPaginaACanvas(await file.arrayBuffer());
+                    const { data } = await Tesseract.recognize(imagen, 'spa', {});
+                    datos = analizarDesdeOCR(data.text || '');
+                    esFoto = true;
+                }
+                abrirRevision(file.name, datos, esFoto);
             } catch (err) {
-                alert('No se pudo leer la imagen "' + file.name + '": ' + (err.message || err));
-                procesarSiguienteOCR();
+                alert('No se pudo leer "' + file.name + '": ' + (err.message || err));
+                procesarSiguienteRevision();
             } finally {
                 if (label) label.textContent = txtOrig;
             }
+        }
+
+        // Analiza un PDF digital y devuelve datos para la vista previa (o null si es escaneado)
+        async function analizarFacturaPDF(file) {
+            const buf = await file.arrayBuffer();
+            const palabras = await pdfExtraerPalabras(buf);
+            const lineas = pdfAgruparLineas(palabras);
+            const fullText = lineas.map(l => l.text).join('\n');
+            if (fullText.trim().length <= 20) return null; // sin texto -> se irá por OCR
+            const prov = detectarProveedorPDF(fullText);
+            let meta = { proveedor: '', factura: '', fecha: '', total: 0 }, items = [];
+            if (prov === 'vidri') { meta = metaVidri(fullText); items = parseVidri(lineas); }
+            else if (prov === 'lemus') { meta = metaLemus(fullText); items = parseLemus(lineas); }
+            else if (prov === 'freund') { meta = metaFreund(fullText); items = parseFreund(lineas); }
+            return { ...meta, items, declarado: extraerGravadoDeclarado(fullText, prov), rawText: fullText };
+        }
+
+        // Analiza texto OCR (foto) y devuelve datos para la vista previa
+        function analizarDesdeOCR(texto) {
+            const meta = ocrExtraerMeta(texto);
+            const prov = detectarProveedorPDF(texto);
+            return { ...meta, total: 0, items: ocrParsearItems(texto), declarado: extraerGravadoDeclarado(texto, prov), rawText: texto };
+        }
+
+        // Extrae el total GRAVADO declarado en la factura (para comparar con la suma de renglones)
+        function extraerGravadoDeclarado(text, prov) {
+            let m = null;
+            if (prov === 'lemus') m = text.match(/SUMAS\s+([\d,]+\.\d+)/i);
+            else if (prov === 'vidri') m = text.match(/Total Gravada:\s*\$?([\d,]+\.\d+)/i) || text.match(/Sumatoria de Ventas:\s*\$?([\d,]+\.\d+)/i);
+            else if (prov === 'freund') m = text.match(/Suma total de operaciones:\s*([\d,]+\.\d+)/i);
+            if (!m) m = text.match(/Suma total de operaciones[:\s]*\$?([\d,]+\.\d+)/i) || text.match(/SUMA DE VENTAS[^\n]*?([\d,]+\.\d{2})(?!\d)/i);
+            return m ? pfNum(m[1]) : null;
         }
 
         async function pdfPrimeraPaginaACanvas(arrayBuffer) {
@@ -2151,17 +2186,23 @@
             return items;
         }
 
-        function abrirRevisionOCR(nombre, texto) {
-            const meta = ocrExtraerMeta(texto);
-            const items = ocrParsearItems(texto);
-            document.getElementById('ocrArchivoNombre').textContent = '(' + nombre + ')';
-            document.getElementById('ocrProveedor').value = meta.proveedor;
-            document.getElementById('ocrFactura').value = meta.factura;
-            document.getElementById('ocrFecha').value = meta.fecha;
-            document.getElementById('ocrRawText').value = texto;
+        function abrirRevision(nombre, datos, esFoto) {
+            _revDeclarado = (datos.declarado != null && !isNaN(datos.declarado)) ? datos.declarado : null;
+            _revTotalFactura = parseFloat(datos.total) || 0;
+            document.getElementById('ocrTitulo').textContent = esFoto ? '📸 Revisar factura (foto) antes de agregar' : '🧾 Revisar factura (PDF) antes de agregar';
+            document.getElementById('ocrAviso').innerHTML =
+                (esFoto
+                    ? '⚠️ El lector de fotos (OCR) puede equivocarse, sobre todo en los <b>números</b>. '
+                    : '') +
+                'Revisa que estén <b>todos los renglones</b> y que los datos sean correctos antes de agregar. <span style="color:#718096;">(' + nombre + ')</span>';
+            document.getElementById('ocrProveedor').value = datos.proveedor || '';
+            document.getElementById('ocrFactura').value = datos.factura || '';
+            document.getElementById('ocrFecha').value = datos.fecha || '';
+            document.getElementById('ocrRawText').value = datos.rawText || '';
             document.getElementById('ocrRawWrap').style.display = 'none';
             const tb = document.getElementById('ocrTbody');
             tb.innerHTML = '';
+            const items = datos.items || [];
             if (items.length) items.forEach(it => ocrAgregarFila(it));
             else ocrAgregarFila();
             ocrActualizarTotal();
@@ -2187,13 +2228,27 @@
         function ocrActualizarTotal() {
             let s = 0;
             document.querySelectorAll('#ocrTbody .ocr-grav').forEach(i => s += parseFloat(i.value) || 0);
-            document.getElementById('ocrTotalGravado').textContent = 'Total gravado: $' + s.toFixed(2);
+            document.getElementById('ocrTotalGravado').textContent = 'Suma de renglones (gravado): $' + s.toFixed(2);
+            // Indicador de completitud: comparar con el gravado declarado en la factura
+            const cont = document.getElementById('ocrConciliacion');
+            if (_revDeclarado == null) { cont.style.display = 'none'; return; }
+            cont.style.display = 'block';
+            const diff = _revDeclarado - s;
+            if (Math.abs(diff) < 0.05) {
+                cont.style.background = '#c6f6d5'; cont.style.color = '#276749';
+                cont.innerHTML = `✅ La factura cuadra: gravado declarado $${_revDeclarado.toFixed(2)} = suma de renglones $${s.toFixed(2)}.`;
+            } else if (diff > 0) {
+                cont.style.background = '#fed7d7'; cont.style.color = '#9b2c2c';
+                cont.innerHTML = `⚠️ Podrían FALTAR renglones. La factura declara $${_revDeclarado.toFixed(2)} de gravado, pero los renglones suman $${s.toFixed(2)} (faltan $${diff.toFixed(2)}). Revisa el "texto leído" y agrega los renglones que falten.`;
+            } else {
+                cont.style.background = '#feebc8'; cont.style.color = '#9c4318';
+                cont.innerHTML = `⚠️ Hay MÁS de lo declarado. La factura declara $${_revDeclarado.toFixed(2)} pero los renglones suman $${s.toFixed(2)} (sobran $${(-diff).toFixed(2)}). Revisa si hay renglones repetidos.`;
+            }
         }
 
         function cerrarOCR() {
             closeModal('modalOCR');
-            _ocrActual = null;
-            procesarSiguienteOCR(); // continuar con la siguiente foto en cola, si hay
+            procesarSiguienteRevision(); // continuar con la siguiente factura en cola, si hay
         }
 
         function ocrAgregarAlDashboard() {
@@ -2209,13 +2264,19 @@
                 const gravada = parseFloat(tr.querySelector('.ocr-grav').value) || 0;
                 if (!desc && !gravada) return; // fila vacía
                 recs.push({
-                    factura, proveedor, fecha, total_factura: 0,
+                    factura, proveedor, fecha, total_factura: _revTotalFactura || 0,
                     codigo: tr.querySelector('.ocr-cod').value.trim(),
                     descripcion: desc, cant, und: 'Unidad', p_unit,
                     gravada, tipo: tr.querySelector('.ocr-tipo').value, proyecto: 'Sin asignar'
                 });
             });
             if (!recs.length) { alert('Agrega al menos un producto con descripción o monto.'); return; }
+            // Aviso si la suma no cuadra con la factura (posibles renglones faltantes)
+            if (_revDeclarado != null) {
+                const suma = recs.reduce((a, r) => a + r.gravada, 0);
+                const diff = _revDeclarado - suma;
+                if (diff > 0.05 && !confirm(`⚠️ La suma de los renglones ($${suma.toFixed(2)}) es MENOR que el gravado de la factura ($${_revDeclarado.toFixed(2)}). Parece que faltan renglones (diferencia $${diff.toFixed(2)}).\n\n¿Deseas agregarla de todos modos?`)) return;
+            }
             // anti-duplicados por factura + proveedor
             if (factura) {
                 const existe = allData.some(d => claveFactura(d.factura, d.proveedor) === claveFactura(factura, proveedor));
@@ -2224,11 +2285,10 @@
             const newData = recs.map(d => ({ ...d, id: genId(), gravada: round2(d.gravada || d.cant * d.p_unit || 0) }));
             allData = allData.concat(newData);
             closeModal('modalOCR');
-            _ocrActual = null;
             saveAppState();
             init();
-            alert('✅ ' + newData.length + ' producto(s) agregado(s) desde la foto. Total ahora: ' + allData.length + '.');
-            procesarSiguienteOCR();
+            alert('✅ ' + newData.length + ' producto(s) agregado(s) de la factura. Total ahora: ' + allData.length + '.');
+            procesarSiguienteRevision();
         }
 
         // ============================================================
