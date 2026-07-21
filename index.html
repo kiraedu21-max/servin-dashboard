@@ -544,6 +544,8 @@
             background: #e9d5ff;
             color: #6b21a8;
         }
+        /* Ocultar/mostrar información de IVA */
+        body.ocultar-iva .iva-info { display: none !important; }
         .money {
             text-align: right;
             font-family: 'Courier New', monospace;
@@ -1050,7 +1052,8 @@
         <div class="resumen-general" id="resumenGeneral"></div>
 
         <!-- BOTÓN: mostrar / ocultar las tarjetas de resumen -->
-        <div style="background:#fff; padding:12px 24px 0; display:flex; justify-content:flex-end;">
+        <div style="background:#fff; padding:12px 24px 0; display:flex; justify-content:flex-end; gap:10px;">
+            <button class="btn btn-gray" id="toggleIVABtn" onclick="toggleIVA()">🧾 Ocultar IVA</button>
             <button class="btn btn-gray" id="toggleResumenBtn" onclick="toggleResumenCards()">🔼 Ocultar información</button>
         </div>
 
@@ -2325,7 +2328,15 @@
                 <div class="rg-titulo">💼 Resumen General del Proyecto</div>
                 <div class="rg-item">
                     <div class="rg-val">$${totalFacturas.toFixed(2)}</div>
-                    <div class="rg-lbl">Total Facturas (Materiales + Herramientas)</div>
+                    <div class="rg-lbl">Total Facturas (gravado)</div>
+                </div>
+                <div class="rg-item iva-info">
+                    <div class="rg-val">$${(totalFacturas * 0.13).toFixed(2)}</div>
+                    <div class="rg-lbl">IVA (13%)</div>
+                </div>
+                <div class="rg-item iva-info">
+                    <div class="rg-val">$${(totalFacturas * 1.13).toFixed(2)}</div>
+                    <div class="rg-lbl">Total Facturas con IVA</div>
                 </div>
                 <div class="rg-separador">+</div>
                 <div class="rg-item">
@@ -2372,6 +2383,8 @@
                 <div class="card"><div class="card-val">${filtered.length}</div><div class="card-lbl">Total ítems</div></div>
                 <div class="card orange"><div class="card-val">${facs}</div><div class="card-lbl">Facturas</div></div>
                 <div class="card"><div class="card-val">$${tot.toFixed(2)}</div><div class="card-lbl">Total gravado</div></div>
+                <div class="card orange iva-info"><div class="card-val">$${(tot * 0.13).toFixed(2)}</div><div class="card-lbl">IVA (13%)</div></div>
+                <div class="card iva-info"><div class="card-val">$${(tot * 1.13).toFixed(2)}</div><div class="card-lbl">Total con IVA</div></div>
                 <div class="card green"><div class="card-val">$${mTotal.toFixed(2)}</div><div class="card-lbl">Materiales</div></div>
                 <div class="card orange"><div class="card-val">$${hTotal.toFixed(2)}</div><div class="card-lbl">Herramientas</div></div>
                 <div class="card purple"><div class="card-val">$${totalManoObra.toFixed(2)}</div><div class="card-lbl">Mano de obra</div></div>
@@ -2454,7 +2467,9 @@
 
             const tot = filtered.reduce((a, d) => a + d.gravada, 0);
             document.getElementById('tfoot').innerHTML =
-                `<tr class="tfoot-row"><td colspan="9" style="text-align:right">TOTAL (${filtered.length} ítems)</td><td class="money">$${tot.toFixed(2)}</td><td colspan="2"></td></tr>`;
+                `<tr class="tfoot-row"><td colspan="9" style="text-align:right">TOTAL GRAVADO (${filtered.length} ítems)</td><td class="money">$${tot.toFixed(2)}</td><td colspan="2"></td></tr>` +
+                `<tr class="tfoot-row iva-info"><td colspan="9" style="text-align:right">IVA (13%)</td><td class="money">$${(tot * 0.13).toFixed(2)}</td><td colspan="2"></td></tr>` +
+                `<tr class="tfoot-row iva-info"><td colspan="9" style="text-align:right">TOTAL CON IVA</td><td class="money">$${(tot * 1.13).toFixed(2)}</td><td colspan="2"></td></tr>`;
             document.getElementById('statusBar').textContent = `Mostrando ${start+1}–${end} de ${filtered.length} registros`;
             document.getElementById('pageInfo').textContent = `Pág ${curPage} / ${Math.ceil(filtered.length/pageSize)||1}`;
             document.getElementById('btnPrev').disabled = curPage <= 1;
@@ -2524,10 +2539,10 @@
         // 9. RENDER POR FACTURA (sin IVA)
         // ============================================================
         function renderFac() {
-            const cols = ['Factura', 'Proveedor', 'Fecha', 'Total Factura', 'Subtotal Gravado', '# Materiales',
-                '# Herramientas', '# Ítems'
-            ];
-            document.getElementById('theadFac').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+            document.getElementById('theadFac').innerHTML =
+                '<tr><th>Factura</th><th>Proveedor</th><th>Fecha</th><th>Total Factura</th>' +
+                '<th>Subtotal Gravado</th><th class="iva-info">IVA (13%)</th>' +
+                '<th># Materiales</th><th># Herramientas</th><th># Ítems</th></tr>';
             const map = {};
             filtered.forEach(d => {
                 if (!map[d.factura]) map[d.factura] = { proveedor: d.proveedor, fecha: d.fecha, total: d.total_factura,
@@ -2543,11 +2558,12 @@
                 <td>${v.proveedor}</td><td>${v.fecha}</td>
                 <td class="money">$${(+v.total).toFixed(2)}</td>
                 <td class="money"><b>$${v.grav.toFixed(2)}</b></td>
+                <td class="money iva-info">$${(v.grav * 0.13).toFixed(2)}</td>
                 <td class="money">${v.mat}</td><td class="money">${v.her}</td><td class="money">${v.items}</td>
             </tr>`).join('');
             const gt = rows.reduce((a, [, v]) => a + v.grav, 0);
             document.getElementById('tfootFac').innerHTML =
-                `<tr class="tfoot-row"><td colspan="4" style="text-align:right">TOTAL (${rows.length} facturas)</td><td class="money">$${gt.toFixed(2)}</td><td colspan="3"></td></tr>`;
+                `<tr class="tfoot-row"><td colspan="4" style="text-align:right">TOTAL (${rows.length} facturas)</td><td class="money">$${gt.toFixed(2)}</td><td class="money iva-info">$${(gt * 0.13).toFixed(2)}</td><td colspan="3"></td></tr>`;
             document.getElementById('statusBar').textContent = `${rows.length} facturas`;
         }
 
@@ -3419,11 +3435,30 @@
             aplicarEstadoResumen(oculto);
         }
 
+        // ---- Mostrar / ocultar información de IVA (13%) ----
+        const IVA_PREF_KEY = 'servin_ocultar_iva';
+        function aplicarEstadoIVA(oculto) {
+            document.body.classList.toggle('ocultar-iva', oculto);
+            const btn = document.getElementById('toggleIVABtn');
+            if (btn) btn.textContent = oculto ? '🧾 Mostrar IVA' : '🧾 Ocultar IVA';
+        }
+        function toggleIVA() {
+            const nuevoOculto = !document.body.classList.contains('ocultar-iva');
+            aplicarEstadoIVA(nuevoOculto);
+            try { localStorage.setItem(IVA_PREF_KEY, nuevoOculto ? '1' : '0'); } catch (e) {}
+        }
+        function restaurarEstadoIVA() {
+            let oculto = false;
+            try { oculto = localStorage.getItem(IVA_PREF_KEY) === '1'; } catch (e) {}
+            aplicarEstadoIVA(oculto);
+        }
+
         // ============================================================
         // 23. INICIO
         // ============================================================
         window.onload = async function() {
             restaurarEstadoResumen(); // preferencia visual: se aplica ya, sin esperar la nube
+            restaurarEstadoIVA();
             await initFirebase();
             fotosCache = await cargarFotosNube();
             if (!(await loadSavedData())) loadBuiltin(false);
